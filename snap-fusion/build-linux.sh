@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Build the Snap Fusion staging Buzz desktop app (Linux AppImage).
+# Build the Snap Fusion Buzz desktop app (Linux AppImage).
+#
+# Usage: snap-fusion/build-linux.sh [production|staging]   (default: production)
 #
 # Upstream source plus build settings only:
-# - sign-in: the Snap Fusion workspace (Microsoft Entra) is the sign-in
-#   server for the staging relay, and asks at launch;
+# - sign-in: the Snap Fusion workspace (Microsoft Entra) of the chosen
+#   environment is the sign-in server for its relay, and asks at launch;
 # - product name "Snap Fusion Buzz Foundation", distinct from a stock
 #   "Buzz Foundation" and the managed 0.6.x "Snap Fusion Buzz";
 # - no updater (BUZZ_UPDATER_* unset), so it never replaces itself with stock
@@ -15,8 +17,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-WORKSPACE=https://ca-buzz-workspace-stage.icypond-634fc079.northeurope.azurecontainerapps.io
-RELAY_HOST=ca-buzz-relay-stage.icypond-634fc079.northeurope.azurecontainerapps.io
+PROFILE=${1:-production}
+case $PROFILE in
+  production)
+    # Azure default hostnames until the custom subdomains exist; then change
+    # both here (and the workspace sign-in redirect in buzz-infra) and rebuild.
+    WORKSPACE=https://ca-buzz-workspace-prod.yellowocean-51a888c3.northeurope.azurecontainerapps.io
+    RELAY_HOST=ca-buzz-relay-prod.yellowocean-51a888c3.northeurope.azurecontainerapps.io
+    ID=snap-fusion
+    ;;
+  staging)
+    WORKSPACE=https://ca-buzz-workspace-stage.icypond-634fc079.northeurope.azurecontainerapps.io
+    RELAY_HOST=ca-buzz-relay-stage.icypond-634fc079.northeurope.azurecontainerapps.io
+    ID=snap-fusion-staging
+    ;;
+  *) echo "usage: $0 [production|staging]"; exit 2 ;;
+esac
 # The version comes from the upstream release tag, as in upstream CI
 # (src-tauri/tauri.conf.json at a tag still carries an older number).
 TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*')
@@ -25,7 +41,7 @@ VERSION=${TAG#v}
 
 export BUZZ_BUILD_FEDERATED_IDENTITY_CONFIG
 BUZZ_BUILD_FEDERATED_IDENTITY_CONFIG=$(cat <<EOF
-{"version":1,"id":"snap-fusion-staging","identityOrigin":"$WORKSPACE","communityHosts":["$RELAY_HOST"],"adapterBase":"$WORKSPACE/api/goose","apiBasePath":"/api/goose/","signIn":"at-launch","organization":"Snap Fusion"}
+{"version":1,"id":"$ID","identityOrigin":"$WORKSPACE","communityHosts":["$RELAY_HOST"],"adapterBase":"$WORKSPACE/api/goose","apiBasePath":"/api/goose/","signIn":"at-launch","organization":"Snap Fusion"}
 EOF
 )
 unset BUZZ_UPDATER_PUBLIC_KEY BUZZ_UPDATER_ENDPOINT BUZZ_BUILDERLAB_URL \
@@ -60,4 +76,4 @@ shopt -s nullglob
 images=(target/release/bundle/appimage/*.AppImage)
 test "${#images[@]}" -eq 1
 bash scripts/fix-appimage.sh "${images[0]}"
-echo "Built ${images[0]}"
+echo "Built ${images[0]} ($PROFILE: $WORKSPACE)"

@@ -6,9 +6,10 @@ rebasing this folder onto the new tag.
 
 ## What the settings do
 
-- **Microsoft sign-in.** The Snap Fusion workspace
-  (`ca-buzz-workspace-stage`, see buzz-infra `docs/buzz-app-sign-in.md`) is
-  the sign-in server for the staging relay, with `signIn: "at-launch"`. Its
+- **Microsoft sign-in.** The Snap Fusion workspace of the chosen environment
+  (`ca-buzz-workspace-prod` or `ca-buzz-workspace-stage`, see buzz-infra
+  `docs/buzz-app-sign-in.md`) is the sign-in server for that environment's
+  relay, with `signIn: "at-launch"`. Its
   browser sign-in goes through Microsoft Entra. Linking the device's Buzz key
   enrolls the key, and the workspace then keeps it a relay member while the
   person stays in R&D.
@@ -20,8 +21,14 @@ rebasing this folder onto the new tag.
 ## Build (Linux AppImage)
 
 ```sh
-snap-fusion/build-linux.sh
+snap-fusion/build-linux.sh             # production (for colleagues)
+snap-fusion/build-linux.sh staging     # staging (testing)
 ```
+
+Production still uses Azure's default hostnames. When the custom subdomains
+exist, change `WORKSPACE` and `RELAY_HOST` in the script, update the
+workspace's sign-in redirect in buzz-infra, and rebuild: the hostnames are
+built into the app.
 
 This needs upstream's Linux build packages (see
 `.github/workflows/desktop-build.yml`). Hermit (`bin/`) provides node, pnpm and
