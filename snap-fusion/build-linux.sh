@@ -4,8 +4,8 @@
 # Upstream source plus build settings only:
 # - sign-in: the Snap Fusion workspace (Microsoft Entra) is the sign-in
 #   server for the staging relay, and asks at launch;
-# - product name "Snap Fusion Buzz", so it doesn't collide with a stock
-#   "Buzz Foundation" install;
+# - product name "Snap Fusion Buzz Foundation", distinct from a stock
+#   "Buzz Foundation" and the managed 0.6.x "Snap Fusion Buzz";
 # - no updater (BUZZ_UPDATER_* unset), so it never replaces itself with stock
 #   Buzz; no key-backup service.
 #
@@ -51,7 +51,7 @@ export PATH="$TOOLS:$PATH" APPIMAGETOOL_RUNTIME_FILE="$TOOLS/appimage-runtime"
 source bin/activate-hermit
 pnpm install --frozen-lockfile
 CONFIG=$(cat <<EOF
-{"version":"$VERSION","productName":"Snap Fusion Buzz","bundle":{"createUpdaterArtifacts":false}}
+{"version":"$VERSION","productName":"Snap Fusion Buzz Foundation","bundle":{"createUpdaterArtifacts":false}}
 EOF
 )
 rm -rf target/release/bundle/appimage

@@ -12,8 +12,8 @@ rebasing this folder onto the new tag.
   browser sign-in goes through Microsoft Entra. Linking the device's Buzz key
   enrolls the key, and the workspace then keeps it a relay member while the
   person stays in R&D.
-- **Product name "Snap Fusion Buzz".** This avoids colliding with a stock
-  "Buzz Foundation" package.
+- **Product name "Snap Fusion Buzz Foundation".** This avoids colliding with a stock
+  "Buzz Foundation" and with the managed 0.6.x "Snap Fusion Buzz" package.
 - **No updater and no key-backup service.** The app never replaces itself with
   stock Buzz.
 
