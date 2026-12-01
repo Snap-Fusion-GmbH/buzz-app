@@ -22,8 +22,8 @@ case $PROFILE in
   production)
     # Azure default hostnames until the custom subdomains exist; then change
     # both here (and the workspace sign-in redirect in buzz-infra) and rebuild.
-    WORKSPACE=https://ca-buzz-workspace-prod.yellowocean-51a888c3.northeurope.azurecontainerapps.io
-    RELAY_HOST=ca-buzz-relay-prod.yellowocean-51a888c3.northeurope.azurecontainerapps.io
+    WORKSPACE=https://buzz-auth.snap-fusion.com
+    RELAY_HOST=buzz.snap-fusion.com
     ID=snap-fusion
     ;;
   staging)

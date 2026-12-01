@@ -25,10 +25,9 @@ snap-fusion/build-linux.sh             # production (for colleagues)
 snap-fusion/build-linux.sh staging     # staging (testing)
 ```
 
-Production still uses Azure's default hostnames. When the custom subdomains
-exist, change `WORKSPACE` and `RELAY_HOST` in the script, update the
-workspace's sign-in redirect in buzz-infra, and rebuild: the hostnames are
-built into the app.
+Production uses `buzz-auth.snap-fusion.com` (sign-in workspace) and
+`buzz.snap-fusion.com` (relay). The hostnames are built into the app; the
+signed releases take them from buzz-infra `ops/releases/buzz_app/profile.json`.
 
 This needs upstream's Linux build packages (see
 `.github/workflows/desktop-build.yml`). Hermit (`bin/`) provides node, pnpm and
