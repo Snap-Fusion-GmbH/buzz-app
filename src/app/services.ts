@@ -61,6 +61,7 @@ import {
   connectNativeTransport,
   verifyNativeStored,
 } from "../features/relay/native";
+import { checkUpdatesOnFocus } from "../features/updates/snapFusionFocusCheck";
 import { createUpdates } from "../features/updates/updates";
 import { PanelsService } from "../features/panels/service";
 import { BackdropsService } from "../features/backdrops/service";
@@ -93,6 +94,7 @@ export function createServices() {
   const appearance = createAppearance();
   const shortcutBindings = createShortcutBindings();
   const updates = createUpdates();
+  checkUpdatesOnFocus(updates.backgroundCheck); // Snap Fusion
   const ctx = new Context();
   const externalApps = createExternalApps();
   ctx.provide("externalApps", externalApps);

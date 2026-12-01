@@ -1,17 +1,22 @@
 # Snap Fusion build of Buzz
 
 This branch is upstream `block/buzz-app` at a release tag, plus build settings
-and one small source patch (below). Taking a new upstream release means
-rebasing these commits onto the new tag; buzz-infra's **Sync Buzz App**
-workflow does that automatically for each stable upstream release.
+and one small source patch (below). A new upstream release is merged into this
+branch (`chore: sync upstream vX.Y.Z into fork`) with buzz-infra's
+`python -m ops.releases.buzz_app.sync --apply`, which also pins the candidate.
 
 ## Source patch
 
-`src/features/updates/updates.ts`: the signed releases check their update
-feed every 5 minutes (upstream: hourly) and again when the window regains
-focus (at most once a minute), so a published release shows its **Update**
-button within minutes. If a rebase conflicts here, keep upstream's code and
-reapply these two changes.
+Kept tiny so upstream merges stay clean:
+
+- `src/features/updates/updates.ts`: background checks every 5 minutes
+  (upstream: hourly), and `backgroundCheck` is exposed (two marked lines).
+- `src/app/services.ts`: starts `snapFusionFocusCheck.ts`, which checks again
+  when the window regains focus (at most once a minute).
+
+A published release therefore shows its **Update** button within minutes. If
+a merge conflicts, keep upstream's code and reapply the lines marked
+`Snap Fusion`.
 
 ## What the settings do
 
