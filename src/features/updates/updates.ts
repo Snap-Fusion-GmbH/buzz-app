@@ -24,9 +24,14 @@ export type UpdatePlatform = {
   desktop: boolean;
   check(): Promise<UpdateHandle | null>;
   relaunch(): Promise<void>;
+  /** Snap Fusion: calls back when the app window regains focus; returns a stop function. */
+  watchFocus?(onFocus: () => void): () => void;
 };
 
-export const BACKGROUND_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+// Snap Fusion: managed releases reach clients within minutes (upstream: hourly).
+export const BACKGROUND_UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+// Focus checks are throttled so switching windows does not hammer the feed.
+export const FOCUS_UPDATE_CHECK_MIN_GAP_MS = 60 * 1000;
 // Native request deadlines, so a stalled server cannot pin a check or download.
 // The updater does not carry the check timeout over to the download.
 export const UPDATE_CHECK_TIMEOUT_MS = 30 * 1000;
@@ -48,6 +53,18 @@ const tauriPlatform: UpdatePlatform = {
     }),
   // Restarts only after agent shutdown is confirmed, like Quit.
   relaunch: () => invoke("update_restart"),
+  watchFocus: (onFocus) => {
+    if (typeof window === "undefined") return () => {};
+    const onVisible = () => {
+      if (document.visibilityState === "visible") onFocus();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  },
 };
 
 const toErrorMessage = (err: unknown) =>
@@ -66,6 +83,7 @@ export function createUpdates(platform: UpdatePlatform = tauriPlatform) {
   let downloadInFlight = false;
   let installInFlight = false;
   let manualResultRequested = false;
+  let lastCheckStarted = Number.NEGATIVE_INFINITY;
   let inlineViews = 0;
   let noticeRecovery = false;
   const listeners = new Set<() => void>();
@@ -134,6 +152,7 @@ export function createUpdates(platform: UpdatePlatform = tauriPlatform) {
     if (background && BACKGROUND_BLOCKED_STATES.has(status.state)) return;
 
     checkInFlight = true;
+    lastCheckStarted = Date.now();
     manualResultRequested = false;
     try {
       await closeUpdate();
@@ -165,6 +184,11 @@ export function createUpdates(platform: UpdatePlatform = tauriPlatform) {
     () => void runCheck(true),
     BACKGROUND_UPDATE_CHECK_INTERVAL_MS,
   );
+  const stopFocusWatch =
+    platform.watchFocus?.(() => {
+      if (Date.now() - lastCheckStarted >= FOCUS_UPDATE_CHECK_MIN_GAP_MS)
+        void runCheck(true);
+    }) ?? (() => {});
 
   return {
     subscribe(listener: () => void) {
@@ -192,6 +216,7 @@ export function createUpdates(platform: UpdatePlatform = tauriPlatform) {
     installAndRelaunch,
     dispose() {
       clearInterval(interval);
+      stopFocusWatch();
       void closeUpdate();
     },
   };

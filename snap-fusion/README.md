@@ -1,8 +1,17 @@
 # Snap Fusion build of Buzz
 
 This branch is upstream `block/buzz-app` at a release tag, plus build settings
-only. There are no source changes, so taking a new upstream release means
-rebasing this folder onto the new tag.
+and one small source patch (below). Taking a new upstream release means
+rebasing these commits onto the new tag; buzz-infra's **Sync Buzz App**
+workflow does that automatically for each stable upstream release.
+
+## Source patch
+
+`src/features/updates/updates.ts`: the signed releases check their update
+feed every 5 minutes (upstream: hourly) and again when the window regains
+focus (at most once a minute), so a published release shows its **Update**
+button within minutes. If a rebase conflicts here, keep upstream's code and
+reapply these two changes.
 
 ## What the settings do
 
@@ -15,8 +24,9 @@ rebasing this folder onto the new tag.
   person stays in R&D.
 - **Product name "Snap Fusion Buzz Foundation".** This avoids colliding with a stock
   "Buzz Foundation" and with the managed 0.6.x "Snap Fusion Buzz" package.
-- **No updater and no key-backup service.** The app never replaces itself with
-  stock Buzz.
+- **Own update feed, no key-backup service.** Local builds from this script have
+  no updater. The signed releases from buzz-infra update only from Snap Fusion's
+  own signed feed, never from stock Buzz.
 
 ## Build (Linux AppImage)
 

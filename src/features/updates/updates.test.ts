@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   BACKGROUND_UPDATE_CHECK_INTERVAL_MS,
   createUpdates,
+  FOCUS_UPDATE_CHECK_MIN_GAP_MS,
   UPDATE_DOWNLOAD_TIMEOUT_MS,
   type UpdateHandle,
   type UpdatePlatform,
@@ -227,4 +228,26 @@ it("stops background checks on dispose without closing an in-flight download", a
   expect(update.close).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(BACKGROUND_UPDATE_CHECK_INTERVAL_MS);
   expect(platform.check).toHaveBeenCalledOnce();
+});
+
+it("checks again when the window regains focus, at most once a minute", async () => {
+  let focus = () => {};
+  const stop = vi.fn();
+  platform.watchFocus = (onFocus) => {
+    focus = onFocus;
+    return stop;
+  };
+  const updates = start();
+  (await check(0)).resolve(null);
+
+  focus();
+  expect(platform.check).toHaveBeenCalledOnce();
+
+  await vi.advanceTimersByTimeAsync(FOCUS_UPDATE_CHECK_MIN_GAP_MS);
+  focus();
+  (await check(1)).resolve(null);
+  expect(platform.check).toHaveBeenCalledTimes(2);
+
+  updates.dispose();
+  expect(stop).toHaveBeenCalledOnce();
 });
