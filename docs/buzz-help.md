@@ -55,6 +55,14 @@ if that desktop app is up and running.
   elsewhere and keep working while that computer is off, but can't open its
   files.
 - **Teams**: saved groups of agents that can be mentioned together and carry instructions.
+  **Export** in a team's editor saves it as a `.team.json` file: the team's name
+  and instructions, and each member's instructions, harness, model, thinking
+  level and session scope. If every member works in the same folder directly
+  under your home folder, the file also names that folder. **New team** →
+  **Import a team** → **Choose file** creates the file's agents as new agents
+  with fresh keys, then the team. It refuses, before creating anything, when
+  this computer has no harness for one of them. Keys, memory and sign-ins never
+  travel.
 - **Canvas**: shared Markdown notes for a channel.
 - **Memory**: an agent's own notes, readable in its **Memory** tab.
 - **Attention**: lets agents follow things with Interests, watches and timers.

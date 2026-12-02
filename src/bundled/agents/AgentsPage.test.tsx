@@ -2326,7 +2326,7 @@ it("offers New team on Your teams with create and import, but no marketplace", a
   expect(screen.getByRole("form", { name: "New team" })).toBeInTheDocument();
 });
 
-it("hides Import a team when there is nothing to import, and keeps Import an agent for files", async () => {
+it("keeps Import a team and Import an agent for files when there is nothing else to import", async () => {
   const user = userEvent.setup();
   const { agents } = setup([agent("Ada", 1)], { found: [] });
   await act(async () => {
@@ -2337,9 +2337,11 @@ it("hides Import a team when there is nothing to import, and keeps Import an age
   expect(
     await screen.findByRole("menuitem", { name: "Create a new team" }),
   ).toBeInTheDocument();
+  await user.click(screen.getByRole("menuitem", { name: "Import a team" }));
+  const teamDialog = screen.getByRole("dialog", { name: "Import a team" });
   expect(
-    screen.queryByRole("menuitem", { name: "Import a team" }),
-  ).not.toBeInTheDocument();
+    within(teamDialog).getByLabelText("Choose team file"),
+  ).toBeInTheDocument();
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("tab", { name: "Your agents" }));
   await user.click(screen.getByRole("button", { name: "New agent" }));

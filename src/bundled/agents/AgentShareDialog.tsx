@@ -151,17 +151,20 @@ async function cardArt(
 
 /** A plain, bounded file name on every desktop, where Windows reserves device
  * names such as `CON` whatever the extension. */
-function fileName(name: string, format: string) {
+export function fileName(name: string, format: string, kind = "agent") {
   const stem = name.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 64);
   const plain = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(stem)
-    ? `${stem}-agent`
+    ? `${stem}-${kind}`
     : stem;
-  return `${plain}.agent.${format}`;
+  return `${plain}.${kind}.${format}`;
 }
 
 /** Desktop saves natively and says where; a browser downloads the file to
  * wherever its settings say. */
-async function saveFile(file: Blob, name: string): Promise<string | undefined> {
+export async function saveFile(
+  file: Blob,
+  name: string,
+): Promise<string | undefined> {
   if (isTauri()) return downloadNativeFile(file, name);
   const url = URL.createObjectURL(file);
   const link = document.createElement("a");
