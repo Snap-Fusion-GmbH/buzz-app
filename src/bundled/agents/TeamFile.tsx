@@ -260,6 +260,12 @@ function TeamImportDialog({
                 ),
               )}
             </SettingsGroup>
+            {pending && (
+              <p role="status" className="m-0 text-body-sm text-secondary">
+                Creating the agents and their team. This can take a minute or
+                two while the relay paces requests.
+              </p>
+            )}
             {(plan.refused || error) && (
               <p role="alert" className="m-0 text-body-sm text-danger">
                 {plan.refused || error}

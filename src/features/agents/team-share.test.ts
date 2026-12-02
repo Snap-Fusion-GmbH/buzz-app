@@ -258,6 +258,26 @@ it("waits as the relay asks and continues a rate-limited team save", async () =>
   expect(second).not.toHaveProperty("draft");
 });
 
+it("waits out both forms of a relay pause before the team is saved", async () => {
+  const refusals = [
+    "rate-limited: quota exceeded; retry in 22s",
+    "Relay requests paused; retry in 6s",
+    "Can't tell yet whether Lead is in relay.example; try again shortly",
+  ];
+  const agents = fakeAgents(async (team) => {
+    const refusal = refusals.shift();
+    if (refusal) throw new Error(refusal);
+    return team as Team;
+  });
+  const waits: number[] = [];
+  const result = await importTeam(agents, file, [type()], async (ms) => {
+    waits.push(ms);
+  });
+  expect(waits).toEqual([23_000, 7_000, 6_000]);
+  expect(result.team).toBeDefined();
+  expect(result.problem).toBeUndefined();
+});
+
 it("gives up on a rate limit after a few tries and reports it", async () => {
   const agents = fakeAgents(async () => {
     throw new Error("rate-limited: quota exceeded; retry in 500s");
@@ -266,8 +286,8 @@ it("gives up on a rate limit after a few tries and reports it", async () => {
   const result = await importTeam(agents, file, [type()], async (ms) => {
     waits.push(ms);
   });
-  expect(waits).toEqual([61_000, 61_000, 61_000]);
-  expect(agents.saveTeam).toHaveBeenCalledTimes(4);
+  expect(waits).toEqual(Array(5).fill(61_000));
+  expect(agents.saveTeam).toHaveBeenCalledTimes(6);
   expect(result.problem).toMatch(/team was not saved: rate-limited/);
 });
 

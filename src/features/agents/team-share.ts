@@ -25,8 +25,9 @@ const MAX_AGENTS = 32;
 const FOLDER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}[A-Za-z0-9_-]$|^[A-Za-z0-9]$/;
 const EFFORT = /^[a-z]{1,16}$/;
 /** How often a rate-limited team save is tried, and the longest wait. */
-const SAVE_ATTEMPTS = 4;
+const SAVE_ATTEMPTS = 6;
 const MAX_WAIT_SECONDS = 60;
+const SETTLE_SECONDS = 5;
 const SCOPES: readonly SessionScope[] = ["thread", "channel", "community"];
 
 export type TeamFileAgent = Readonly<{
@@ -323,7 +324,17 @@ export async function importTeam(
       return { created, team, notes };
     } catch (reason) {
       const text = reason instanceof Error ? reason.message : String(reason);
-      const seconds = Number(/rate-limited:.*?retry in (\d+)s/.exec(text)?.[1]);
+      // The relay's own refusal, this app holding requests back after one,
+      // or the new agents not yet being known where the team is saved.
+      const hint =
+        /(?:rate-limited:|Relay requests paused;).*?retry in (\d+)s/.exec(
+          text,
+        )?.[1];
+      const seconds = hint
+        ? Number(hint)
+        : text.includes("try again shortly")
+          ? SETTLE_SECONDS
+          : 0;
       if (seconds > 0 && attempt < SAVE_ATTEMPTS) {
         await wait((Math.min(seconds, MAX_WAIT_SECONDS) + 1) * 1000);
         continue;
