@@ -2270,6 +2270,10 @@ it("resumes an idle session at a newly saved compaction threshold", async () => 
   expect(first?.options.env).not.toHaveProperty(
     "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
   );
+  // An ordinary turn never loads the person's own Claude Code memory.
+  expect(first?.options.env).toMatchObject({
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+  });
   await run(reply, "400000");
   await flush(10);
   const second = claudes().filter((process) => process.prompts.length)[1];

@@ -151,6 +151,10 @@ export const ENV: Readonly<Record<string, string | null>> = {
   CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
   // Buzz keeps its own copy current; Claude must not install itself elsewhere.
   DISABLE_AUTOUPDATER: "1",
+  // Agents remember through Buzz. Claude's own memory is keyed by the folder
+  // (or enclosing repository) it runs in, so it would hand an agent whatever
+  // the person keeps there for their own Claude Code sessions.
+  CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
   // Only `ClaudeAuth` gives a key: one in the shell that launched the app
   // would outrank it, and stream-json mode uses it without asking.
   ANTHROPIC_API_KEY: null,
@@ -408,7 +412,6 @@ export class ClaudeProcess {
         ...(launch.discovery
           ? {
               CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
-              CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
               CLAUDE_CODE_DISABLE_ATTACHMENTS: "1",
               CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1",
             }
