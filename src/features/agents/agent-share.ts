@@ -15,14 +15,14 @@ import type { SharedAgent } from "./shared-agents";
 /** A shared agent apart from who shared it. */
 export type SharedDefinition = Omit<SharedAgent, "id" | "owner">;
 
-const MAX_JSON_BYTES = 5 * 1024 * 1024;
+export const MAX_JSON_BYTES = 5 * 1024 * 1024;
 export const MAX_PNG_BYTES = 10 * 1024 * 1024;
 const PNG = [137, 80, 78, 71, 13, 10, 26, 10];
 const KEYWORD = new TextEncoder().encode("buzz_agent_snapshot\0");
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
 /** Heuristic only; free text can still hold what it misses. */
-const credentialLike = (value: string) =>
+export const credentialLike = (value: string) =>
   /-----BEGIN (?:[A-Z ]* )?PRIVATE KEY-----|\b(?:sk-[A-Za-z0-9_-]{16,}|nsec1[02-9ac-hj-np-z]{58}|gh[pousr]_[A-Za-z0-9]{36,}|(?:api[_-]?key|access[_-]?token|secret|password)["']?\s*[:=]\s*["']?[^\s,;"']{8,})/i.test(
     value,
   );
@@ -244,23 +244,31 @@ export async function unshare(
     throw new Error("Its catalog share is still listed. Try again.");
 }
 
-/** A buzz-agent-snapshot v1 `.agent.json` without memory. */
-export function snapshotJson(definition: SharedDefinition): string {
+/** A snapshot's `definition` and `profile`, which a team file repeats for
+ * each of its agents. */
+export function snapshotParts(definition: SharedDefinition) {
   const { name, picture, instructions, runtime, provider } = definition;
   const { model, route } = sharedRoute(definition.model);
+  return {
+    definition: {
+      name,
+      ...(instructions && { systemPrompt: instructions }),
+      runtime,
+      ...(model && { model }),
+      ...(route && { modelRoute: route }),
+      ...(provider && { provider }),
+    },
+    profile: { displayName: name, ...(picture && { avatarUrl: picture }) },
+  };
+}
+
+/** A buzz-agent-snapshot v1 `.agent.json` without memory. */
+export function snapshotJson(definition: SharedDefinition): string {
   return JSON.stringify(
     {
       format: "buzz-agent-snapshot",
       version: 1,
-      definition: {
-        name,
-        ...(instructions && { systemPrompt: instructions }),
-        runtime,
-        ...(model && { model }),
-        ...(route && { modelRoute: route }),
-        ...(provider && { provider }),
-      },
-      profile: { displayName: name, ...(picture && { avatarUrl: picture }) },
+      ...snapshotParts(definition),
       memory: { level: "none", entries: [] },
     },
     null,
@@ -347,6 +355,11 @@ export async function readSnapshot(file: Blob): Promise<SharedDefinition> {
   if (snapshot.format !== "buzz-agent-snapshot")
     throw new Error("Unsupported snapshot format.");
   if (snapshot.version !== 1) throw new Error("Unsupported snapshot version.");
+  return readParts(snapshot);
+}
+
+/** The inverse of `snapshotParts`, refusing what `checkText` refuses. */
+export function readParts(snapshot: Record<string, unknown>): SharedDefinition {
   const definition = record(snapshot.definition);
   const profile = record(snapshot.profile);
   const name = text(profile.displayName) || text(definition.name);

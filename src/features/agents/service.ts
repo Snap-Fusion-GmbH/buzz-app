@@ -1694,6 +1694,10 @@ export type PortInput = Readonly<
       picture?: string;
       instructions?: string;
       config?: unknown;
+      /** What a team file sets beside the shared definition; the type takes
+       * each only if it has a place for it. */
+      workspace?: string;
+      sessionScope?: Carry["sessionScope"];
     }
 >;
 /** Whether the binding's owner owns the agent, by the partition Yours uses. */
@@ -6197,14 +6201,19 @@ export class AgentsService extends Service implements Agents {
       );
     const name = input.name.trim();
     if (!name) throw new Error("Name the agent");
-    const { picture, instructions } = input;
+    const { picture, instructions, workspace, sessionScope } = input;
+    const carry: Carry = {
+      ...(instructions?.trim() ? { instructions } : {}),
+      ...(workspace ? { workspace } : {}),
+      ...(sessionScope ? { sessionScope } : {}),
+    };
     // A shared agent has no key to keep; it is a new identity that carries
     // what was shared, as a brought-over one does.
     const agent = await this.add(
       type,
       async (native, destination, owner) => ({
         agent: await native.create(destination, owner, type, name),
-        ...(instructions?.trim() ? { carry: { instructions } } : {}),
+        ...(Object.keys(carry).length ? { carry } : {}),
       }),
       {
         picture,

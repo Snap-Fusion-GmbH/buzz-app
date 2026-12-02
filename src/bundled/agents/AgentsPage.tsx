@@ -86,6 +86,7 @@ import {
 } from "../../features/agents/agent-share";
 import { useDefaultAgent } from "../../features/solo/default-agent";
 import { useBestieChoice } from "./BestieChoice";
+import { TeamExportButton, TeamFileImport } from "./TeamFile";
 import type { RelayData } from "../../features/relay/service";
 import type { Navigation } from "../../features/navigation/controller";
 import { targetKey } from "../../features/navigation/targets";
@@ -269,10 +270,6 @@ export function AgentsPage({
   };
   const joinable = agents.joinable();
   const agentImports = [...joinable, ...(legacy?.agents ?? [])];
-  const discoveryIncomplete = !legacy || legacy.warnings.length > 0;
-  const canImportTeam =
-    discoveryIncomplete ||
-    legacy.teams.length + teamsToJoin(snapshot.teams, joinable).length > 0;
   const firstAgent = snapshot.status === "ready" && !snapshot.agents.length;
   const [localProviderKey, setLocalProviderKey] = useState<string>();
   const routed = !!navigation && !!navigator;
@@ -643,11 +640,9 @@ export function AgentsPage({
         >
           <PlusIcon size={16} aria-hidden="true" /> Create a new team
         </MenuItem>
-        {canImportTeam && (
-          <MenuItem onClick={() => setFlow("import-team")}>
-            <DownloadIcon size={16} aria-hidden="true" /> Import a team
-          </MenuItem>
-        )}
+        <MenuItem onClick={() => setFlow("import-team")}>
+          <DownloadIcon size={16} aria-hidden="true" /> Import a team
+        </MenuItem>
       </MenuPopup>
     </MenuRoot>
   );
@@ -2248,8 +2243,10 @@ function ImportAgents({
           }}
         />
       )}
-      {only === "agents" && (
+      {only === "agents" ? (
         <FileImport agents={agents} types={types} onImported={onImported} />
+      ) : (
+        <TeamFileImport agents={agents} types={types} onImported={onImported} />
       )}
     </div>
   );
@@ -2938,6 +2935,14 @@ function TeamEditor({
           >
             Delete team
           </Button>
+        )}
+        {team && (
+          <TeamExportButton
+            agents={agents}
+            team={team}
+            saved={saved}
+            disabled={pending}
+          />
         )}
       </div>
       {team && deleting && (
