@@ -217,13 +217,15 @@ it("says so when a model lacks the thinking level", async () => {
 
 it("keeps the agents and reports when the team cannot be saved", async () => {
   const agents = fakeAgents(async () => {
-    throw new Error("try again shortly");
+    throw new Error("the relay refused it");
   });
   const result = await importTeam(agents, file, [type()]);
   expect(result.created).toHaveLength(2);
   expect(result.team).toBeUndefined();
+  // Not a refusal that passes with time, so it is not tried again.
+  expect(agents.saveTeam).toHaveBeenCalledTimes(1);
   expect(result.problem).toBe(
-    "The agents were created, but the team was not saved: try again shortly",
+    "The agents were created, but the team was not saved: the relay refused it",
   );
 });
 
