@@ -297,17 +297,12 @@ export async function importTeam(
       notes.push(`${shared.name} does not work in ${workspace}.`);
     if (sessionScope && kept.sessionScope !== sessionScope)
       notes.push(`${shared.name} did not take its session scope.`);
-    if (effort) {
-      const offered = await offers(type, agent, effort);
-      if (offered === false)
-        notes.push(
-          `${shared.name}: its model has no "${effort}" thinking level and will use its own default.`,
-        );
-      else if (offered === undefined)
-        notes.push(
-          `${shared.name}: could not confirm its "${effort}" thinking level. Check its settings.`,
-        );
-    }
+    // Only a model known to lack the level is worth a line: on a computer
+    // where no agent has run yet, the model list is not loaded.
+    if (effort && (await offers(type, agent, effort)) === false)
+      notes.push(
+        `${shared.name}: its model has no "${effort}" thinking level and will use its own default.`,
+      );
   }
   // Making the agents may have used up the relay's write quota. A team save
   // that stops for that says when to try again; the same id continues it.

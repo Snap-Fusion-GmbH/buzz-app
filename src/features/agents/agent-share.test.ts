@@ -373,7 +373,12 @@ it("rejects files that are not agent snapshots", async () => {
   );
   await expect(
     read({ format: "buzz-team-snapshot", version: 1 }),
-  ).rejects.toThrow("Unsupported snapshot format.");
+  ).rejects.toThrow(
+    "This file holds a team. Use New team, then Import a team.",
+  );
+  await expect(read({ format: "something-else", version: 1 })).rejects.toThrow(
+    "Unsupported snapshot format.",
+  );
   await expect(
     read({ format: "buzz-agent-snapshot", version: 2 }),
   ).rejects.toThrow("Unsupported snapshot version.");

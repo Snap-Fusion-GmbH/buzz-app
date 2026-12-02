@@ -215,6 +215,15 @@ it("says so when a model lacks the thinking level", async () => {
   ]);
 });
 
+it("stays quiet when the model list cannot answer yet", async () => {
+  const cold = { ...type(), models: () => ({ current: "", models: [] }) };
+  const result = await importTeam(fakeAgents(), file, [
+    cold as unknown as RegisteredAgentType,
+  ]);
+  expect(result.team).toBeDefined();
+  expect(result.notes).toEqual([]);
+});
+
 it("keeps the agents and reports when the team cannot be saved", async () => {
   const agents = fakeAgents(async () => {
     throw new Error("the relay refused it");

@@ -353,7 +353,11 @@ export async function readSnapshot(file: Blob): Promise<SharedDefinition> {
   } catch {}
   if (!snapshot) throw new Error("Invalid snapshot JSON.");
   if (snapshot.format !== "buzz-agent-snapshot")
-    throw new Error("Unsupported snapshot format.");
+    throw new Error(
+      snapshot.format === "buzz-team-snapshot"
+        ? "This file holds a team. Use New team, then Import a team."
+        : "Unsupported snapshot format.",
+    );
   if (snapshot.version !== 1) throw new Error("Unsupported snapshot version.");
   return readParts(snapshot);
 }
