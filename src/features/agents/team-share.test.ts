@@ -77,7 +77,8 @@ function fakeAgents(saveTeam = async (team: unknown) => team as Team) {
   return {
     port,
     saveTeam: vi.fn(saveTeam),
-  } as unknown as Pick<Agents, "port" | "saveTeam"> & {
+    snapshot: () => ({ teams: [] as Team[] }),
+  } as unknown as Pick<Agents, "port" | "saveTeam" | "snapshot"> & {
     port: typeof port;
     saveTeam: ReturnType<typeof vi.fn>;
   };
@@ -224,6 +225,50 @@ it("keeps the agents and reports when the team cannot be saved", async () => {
   expect(result.problem).toBe(
     "The agents were created, but the team was not saved: try again shortly",
   );
+});
+
+it("waits as the relay asks and continues a rate-limited team save", async () => {
+  const limited = new Error(
+    "rate-limited: quota exceeded; retry in 22s Added Lead. Reopen the team to continue.",
+  );
+  let calls = 0;
+  const agents = fakeAgents(async (team) => {
+    if (calls++ === 0) throw limited;
+    return team as Team;
+  });
+  // The first save left a synced team behind, which the next one revises.
+  const partial = { id: "", name: "Research", revision: "r1" } as Team;
+  const saved: Team[] = [];
+  agents.snapshot = (() => ({ teams: saved })) as never;
+  const waits: number[] = [];
+  const result = await importTeam(agents, file, [type()], async (ms) => {
+    waits.push(ms);
+    const first = agents.saveTeam.mock.calls[0]?.[0] as { draft: string };
+    saved.push({ ...partial, id: first.draft });
+  });
+  expect(waits).toEqual([23_000]);
+  expect(result.team).toBeDefined();
+  expect(result.problem).toBeUndefined();
+  const [first, second] = agents.saveTeam.mock.calls.map(([team]) => team);
+  expect(second).toMatchObject({
+    id: first.draft,
+    opened: { revision: "r1" },
+    members: ["key-Lead"],
+  });
+  expect(second).not.toHaveProperty("draft");
+});
+
+it("gives up on a rate limit after a few tries and reports it", async () => {
+  const agents = fakeAgents(async () => {
+    throw new Error("rate-limited: quota exceeded; retry in 500s");
+  });
+  const waits: number[] = [];
+  const result = await importTeam(agents, file, [type()], async (ms) => {
+    waits.push(ms);
+  });
+  expect(waits).toEqual([61_000, 61_000, 61_000]);
+  expect(agents.saveTeam).toHaveBeenCalledTimes(4);
+  expect(result.problem).toMatch(/team was not saved: rate-limited/);
 });
 
 it("stops at an agent that cannot be created and saves no team", async () => {

@@ -49,7 +49,9 @@ async function choose(json: string) {
   const user = userEvent.setup();
   render(
     <TeamFileImport
-      agents={{ port, saveTeam } as unknown as Agents}
+      agents={
+        { port, saveTeam, snapshot: () => ({ teams: [] }) } as unknown as Agents
+      }
       types={[echo]}
       onImported={onImported}
     />,

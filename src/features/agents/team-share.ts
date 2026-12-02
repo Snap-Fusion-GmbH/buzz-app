@@ -24,6 +24,9 @@ const MAX_AGENTS = 32;
 /** One folder under the importer's home: never a path. */
 const FOLDER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}[A-Za-z0-9_-]$|^[A-Za-z0-9]$/;
 const EFFORT = /^[a-z]{1,16}$/;
+/** How often a rate-limited team save is tried, and the longest wait. */
+const SAVE_ATTEMPTS = 4;
+const MAX_WAIT_SECONDS = 60;
 const SCOPES: readonly SessionScope[] = ["thread", "channel", "community"];
 
 export type TeamFileAgent = Readonly<{
@@ -255,9 +258,10 @@ async function offers(type: RegisteredAgentType, agent: Agent, effort: string) {
  * computer that cannot run one of them is refused before anything is made;
  * a failure after that keeps what exists and says what is missing. */
 export async function importTeam(
-  agents: Pick<Agents, "port" | "saveTeam">,
+  agents: Pick<Agents, "port" | "saveTeam" | "snapshot">,
   file: TeamFile,
   types: readonly RegisteredAgentType[],
+  wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms)),
 ): Promise<TeamImport> {
   const plan = planTeamImport(file, types);
   const created: Agent[] = [];
@@ -304,19 +308,31 @@ export async function importTeam(
         );
     }
   }
-  try {
-    const team = await agents.saveTeam({
-      draft: crypto.randomUUID(),
-      name: file.name,
-      instructions: file.instructions,
-      members,
-    });
-    return { created, team, notes };
-  } catch (reason) {
-    return {
-      created,
-      notes,
-      problem: `The agents were created, but the team was not saved: ${reason instanceof Error ? reason.message : String(reason)}`,
-    };
+  // Making the agents may have used up the relay's write quota. A team save
+  // that stops for that says when to try again; the same id continues it.
+  const id = crypto.randomUUID();
+  for (let attempt = 1; ; attempt++) {
+    const opened = agents.snapshot().teams.find((team) => team.id === id);
+    try {
+      const team = await agents.saveTeam({
+        ...(opened?.revision ? { id, opened } : { draft: id }),
+        name: file.name,
+        instructions: file.instructions,
+        members,
+      });
+      return { created, team, notes };
+    } catch (reason) {
+      const text = reason instanceof Error ? reason.message : String(reason);
+      const seconds = Number(/rate-limited:.*?retry in (\d+)s/.exec(text)?.[1]);
+      if (seconds > 0 && attempt < SAVE_ATTEMPTS) {
+        await wait((Math.min(seconds, MAX_WAIT_SECONDS) + 1) * 1000);
+        continue;
+      }
+      return {
+        created,
+        notes,
+        problem: `The agents were created, but the team was not saved: ${text}`,
+      };
+    }
   }
 }
