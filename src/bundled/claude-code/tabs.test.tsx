@@ -47,7 +47,7 @@ import { ClaudeLogoIcon } from "../../shared/design-system/icons";
 import { ToastProvider } from "../../shared/design-system/ui/Toast";
 import { AgentCreateDialog } from "../agents/AgentCreateDialog";
 import { manifestProcesses } from "./claude-testing";
-import { apply, inject } from "./index";
+import { apply, inject, TYPE_ID } from "./index";
 import { type Config, DEFAULT_CONFIG } from "./runtime";
 import { ClaudeSetup } from "./setup";
 import { ClaudeAuth, KEY_ONCE } from "./auth";
@@ -345,7 +345,7 @@ function applied({
         throw new Error("Settings must not open a target");
       }),
       register: (registered: AgentType<Config>) => {
-        type = registered;
+        if (registered.id === TYPE_ID) type = registered;
       },
       snapshot: () => ({ status: "ready", agents: [], running: [] }),
       relay: () =>

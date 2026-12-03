@@ -38,6 +38,11 @@
         "args": ["-c"]
       },
       {
+        "id": "bootloops-sh",
+        "program": "bash",
+        "args": ["-c"]
+      },
+      {
         "id": "platform",
         "program": "uname",
         "args": ["-sm"]

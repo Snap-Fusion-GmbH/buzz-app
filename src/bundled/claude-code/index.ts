@@ -11,7 +11,11 @@ import { ownerReads, readyOwnerReads } from "../../features/agents/reads";
 import { withProviderWords } from "../../features/agents/failure-words";
 import { PROTECTED_NEEDS, refusedByBuzz } from "./auth";
 import type { PluginModule } from "../../plugins/api";
+import type { Context } from "@deepseek-ai/cordis";
 import { ClaudeLogoIcon } from "../../shared/design-system/icons";
+import { bootloopsVariant } from "../bootloops";
+import type { ClaudeVariant } from "./variant";
+import type { Host } from "../../features/host/service";
 import { claudeRun, TYPE_ID } from "./run";
 import {
   followRecommended,
@@ -35,6 +39,28 @@ export { TYPE_ID };
 /** How often Buzz's copy of Claude looks for a new release. */
 const UPDATE_MS = 6 * 60 * 60_000;
 
+const CLAUDE: ClaudeVariant = {
+  typeId: TYPE_ID,
+  title: "Claude",
+  icon: ClaudeLogoIcon,
+  description:
+    "Claude on this computer. Each thread it is mentioned in is one continuing session.",
+  defaults: DEFAULT_CONFIG,
+  claude: true,
+};
+
+/** What every type on Buzz's Claude runtime shares: one setup, its
+ * defaults, and whether each type's agents need Buzz's copy now. */
+type Shared = Readonly<{
+  spawn: ReturnType<typeof withScript> | undefined;
+  readFile: Host["readFile"];
+  setup: ClaudeSetup;
+  recommended: ReturnType<typeof recommendedRun>;
+  providerDefaults: ClaudeDefaults;
+  needs: Map<string, boolean>;
+  destination: Readonly<Record<string, string>> | undefined;
+}>;
+
 export const inject = [
   "agents",
   "host",
@@ -47,7 +73,6 @@ export const apply: PluginModule["apply"] = (ctx) => {
   // `bash` and `base64`, which stock Windows lacks; no unusable type elsewhere.
   if (!isTauri() || !/Mac|Linux/i.test(navigator.platform)) return;
   const { agents, host } = ctx;
-  const typeKey = `${ctx.pluginOwner?.id ?? "buzz.claude-code"}/${TYPE_ID}`;
   const spawn = host.spawn && withScript(host.spawn.bind(host));
   const readFile = host.readFile?.bind(host);
   const setup = new ClaudeSetup(spawn, (input) => host.request(input));
@@ -110,6 +135,42 @@ export const apply: PluginModule["apply"] = (ctx) => {
     setup.offers(candidate),
   );
   const providerDefaults = new ClaudeDefaults(agents.storage, recommended);
+  const shared: Shared = {
+    spawn,
+    readFile,
+    setup,
+    recommended,
+    providerDefaults,
+    needs: new Map(),
+    destination: Settings
+      ? { section: `${ctx.pluginOwner?.id ?? "buzz.claude-code"}/credentials` }
+      : undefined,
+  };
+  registerClaudeType(ctx, shared, CLAUDE);
+  registerClaudeType(ctx, shared, bootloopsVariant(ctx, spawn, agents.storage));
+  if (spawn) {
+    const timer = setInterval(
+      () => void setup.update(needsCopy(shared)),
+      UPDATE_MS,
+    );
+    ctx.effect(() => () => {
+      clearInterval(timer);
+      setup.dispose();
+    });
+  }
+};
+
+const needsCopy = (shared: Shared) => [...shared.needs.values()].some(Boolean);
+
+/** Registers one agent type on its own Claude runtime. */
+function registerClaudeType(
+  ctx: Context,
+  shared: Shared,
+  variant: ClaudeVariant,
+) {
+  const { agents, host } = ctx;
+  const { spawn, readFile, setup, recommended, providerDefaults } = shared;
+  const typeKey = `${ctx.pluginOwner?.id ?? "buzz.claude-code"}/${variant.typeId}`;
   /** What an agent on Recommended runs on, found before its first run. */
   const follow = (agent: AgentHandle | undefined) =>
     providerDefaults.follow(
@@ -129,9 +190,14 @@ export const apply: PluginModule["apply"] = (ctx) => {
     (key, signal) => agents.core(key, signal),
     agents.storage,
     (raw, remote) => (remote ? config(raw) : providerDefaults.resolve(raw)),
-    () => agents.tools(),
-    repositoriesContext,
+    () => [...agents.tools(), ...(variant.tools?.() ?? [])],
+    (scope) =>
+      [repositoriesContext(scope), variant.section?.()]
+        .filter(Boolean)
+        .join("\n\n"),
     async (agent, session, event, input) => {
+      const own = await variant.hook?.(event, input);
+      if (own) return own;
       return ((await agents.dispatchHook(
         typeKey,
         event,
@@ -172,9 +238,6 @@ export const apply: PluginModule["apply"] = (ctx) => {
     },
   );
   runtime.usageOn = usageOn(ctx.settingsCards);
-  /** A Claude agent is running, so Buzz's copy is needed; unknown until the
-   * agents have loaded. */
-  let needed: boolean | undefined;
   const sync = () => {
     const snapshot = agents.snapshot();
     // Agents that stop running, the app signing out included, stop their
@@ -182,11 +245,17 @@ export const apply: PluginModule["apply"] = (ctx) => {
     if (snapshot.status === "loading") return;
     const running = snapshot.running.filter((agent) => agent.type === typeKey);
     runtime.sync(running);
-    // Once loaded, and when the first Claude agent runs, the copy is brought
-    // up to date; that is also when a first copy is downloaded.
-    const was = needed;
-    needed = running.some((agent) => !agents.executionBinding(agent.key));
-    if (was === undefined || (needed && !was)) void setup.update(needed);
+    // Once loaded, and when the first agent of any of the runtime's types
+    // runs, the copy is brought up to date; that is also when a first copy is
+    // downloaded.
+    const first = shared.needs.size === 0;
+    const before = needsCopy(shared);
+    shared.needs.set(
+      typeKey,
+      running.some((agent) => !agents.executionBinding(agent.key)),
+    );
+    const now = needsCopy(shared);
+    if (first || (now && !before)) void setup.update(now);
   };
   // One spare session waits for whichever running agent needs it next.
   if (spawn) {
@@ -194,23 +263,18 @@ export const apply: PluginModule["apply"] = (ctx) => {
     const unsubscribeDefaults = providerDefaults.subscribe(sync);
     const unsubscribeAuth = setup.auth.subscribe(() => runtime.restart());
     sync();
-    const timer = setInterval(
-      () => void setup.update(needed ?? false),
-      UPDATE_MS,
-    );
     ctx.effect(() => () => {
-      clearInterval(timer);
       unsubscribe();
       unsubscribeDefaults();
       unsubscribeAuth();
       runtime.dispose();
-      setup.dispose();
     });
   }
 
-  const destination = Settings
-    ? { section: `${ctx.pluginOwner?.id ?? "buzz.claude-code"}/credentials` }
-    : { section: "agents", provider: typeKey };
+  const destination = shared.destination ?? {
+    section: "agents",
+    provider: typeKey,
+  };
   const settingsLink = `buzz://settings?${new URLSearchParams(destination)}`;
   const openSetup = () =>
     void ctx.navigation.open({ version: 1, kind: "settings", ...destination });
@@ -240,24 +304,25 @@ export const apply: PluginModule["apply"] = (ctx) => {
     recommended,
   });
   agents.register<Config>({
-    id: TYPE_ID,
+    id: variant.typeId,
     // Declares its harness to the gateway, which attributes its turns. Only
     // attributes: Claude keeps its own endpoint, so the route never holds
     // or fails a turn.
     gateway: { harness: HARNESS, mode: "attribution" },
-    execution: true,
+    ...(variant.claude && {
+      execution: true,
+      skillFolders: ["~/.claude/skills"],
+      protection: true,
+    }),
     conversationFolders: true,
     conversationSections: true,
     notes: true,
-    skillFolders: ["~/.claude/skills"],
     hooks: { events: CLAUDE_HOOK_EVENTS },
     retire: (pubkey) => runtime.retire(pubkey),
-    protection: true,
-    title: "Claude",
-    icon: ClaudeLogoIcon,
-    description:
-      "Claude on this computer. Each thread it is mentioned in is one continuing session.",
-    defaults: () => ({ config: DEFAULT_CONFIG }),
+    title: variant.title,
+    icon: variant.icon,
+    description: variant.description,
+    defaults: () => ({ config: variant.defaults }),
     settingsProposal: {
       compactAt: "unprotected",
       resolveRecommended: recommended.find,
@@ -270,34 +335,37 @@ export const apply: PluginModule["apply"] = (ctx) => {
     CreateModel,
     createModelReportsReadiness: true,
     CreateThinking,
-    importShared: (source) =>
-      source.runtime === "claude" &&
-      (!source.provider || source.provider === "anthropic")
-        ? { ...DEFAULT_CONFIG, model: source.model }
-        : undefined,
-    exportShared: (saved) => ({
-      runtime: "claude",
-      model: followRecommended(saved, config(saved), recommended.current())
-        .model,
+    ...(variant.claude && {
+      importShared: (source) =>
+        source.runtime === "claude" &&
+        (!source.provider || source.provider === "anthropic")
+          ? { ...DEFAULT_CONFIG, model: source.model }
+          : undefined,
+      exportShared: (saved) => ({
+        runtime: "claude",
+        model: followRecommended(saved, config(saved), recommended.current())
+          .model,
+      }),
+      // Protected agents never get the device list, so a new one that starts
+      // protected waits for the person's own setup or a saved key.
+      admitsCreation: {
+        check: async () =>
+          (await agents.startsProtected()) &&
+          !(await setup.auth.protectedReady())
+            ? PROTECTED_NEEDS
+            : undefined,
+        subscribe: (listener) => {
+          let last = setup.snapshot().protectedReady;
+          return setup.subscribe(() => {
+            const now = setup.snapshot().protectedReady;
+            if (now === last) return;
+            last = now;
+            listener();
+          });
+        },
+      },
     }),
     recommends: (candidate) => setup.offers(candidate),
-    // Protected agents never get the device list, so a new one that starts
-    // protected waits for the person's own setup or a saved key.
-    admitsCreation: {
-      check: async () =>
-        (await agents.startsProtected()) && !(await setup.auth.protectedReady())
-          ? PROTECTED_NEEDS
-          : undefined,
-      subscribe: (listener) => {
-        let last = setup.snapshot().protectedReady;
-        return setup.subscribe(() => {
-          const now = setup.snapshot().protectedReady;
-          if (now === last) return;
-          last = now;
-          listener();
-        });
-      },
-    },
     adopt: (carry, saved) => ({
       ...saved,
       instructions: carry.instructions ?? saved.instructions,
@@ -329,7 +397,7 @@ export const apply: PluginModule["apply"] = (ctx) => {
         activeRoute(TYPE_ID, model, onAutomatic(agent.config, TYPE_ID))
           ?.label ??
         routeLabel(TYPE_ID, model) ??
-        (model || "Claude")
+        (model || variant.title)
       );
     },
     ...(spawn &&
@@ -422,7 +490,8 @@ export const apply: PluginModule["apply"] = (ctx) => {
       await (agent?.protection
         ? setup.protectedInstalled(signal, () => runtime.room())
         : setup.installed(signal));
+      await variant.ready?.(signal);
       await follow(agent);
     }),
   });
-};
+}

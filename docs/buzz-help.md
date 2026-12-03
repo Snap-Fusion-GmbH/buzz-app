@@ -236,6 +236,13 @@ if that desktop app is up and running.
   optionally instructions. A remote harness such as Builderlab needs no setup
   on this computer. Local harnesses need their sign-in or API key in
   **Settings → Agent setup → Harness defaults**.
+- **BootLoops** is a local harness for quantitative science: Claude with the
+  BootLoops toolkit, which Buzz installs at a pinned revision on the first turn,
+  and checks on its work. A long Kira, FireFly or AMFlow run outside Turnstile,
+  bare msolve, Python with import-time mpmath precision hazards, and quoted
+  numbers in a workspace's `claims.emitall.json` that don't re-emit are
+  reported to the agent. **Settings → BootLoops** shows the toolkit and can
+  refuse those runs and edits instead. BootLoops agents can't be protected.
 - **An agent's page** has its identity and instructions, settings, **Memory**,
   **Activity** (its past sessions) and plugin tabs such as **Attention**.
   Local Claude and Codex transcripts can open on recent activity. Choose

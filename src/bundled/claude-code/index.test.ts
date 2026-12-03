@@ -4,7 +4,7 @@ import { Context } from "@deepseek-ai/cordis";
 import { SettingsCardsService } from "../../features/settings/service";
 import type { AgentType } from "../../features/agents/service";
 import { ClaudeRuntime } from "./runtime";
-import { apply, inject } from "./index";
+import { apply, inject, TYPE_ID } from "./index";
 import { ClaudeAuth } from "./auth";
 import { ClaudeSetup } from "./setup";
 import type { ReactElement, FunctionComponent, ComponentProps } from "react";
@@ -48,17 +48,26 @@ it.each([true, false])(
     const fiber = scope.plugin({ apply, inject });
     try {
       await fiber.await();
-      expect(cards.snapshot()).toMatchObject(
-        settings
-          ? [
-              {
-                key: "buzz.claude-code/credentials",
-                title: "Claude",
-                group: "Plugins",
-              },
-            ]
-          : [],
+      const bootloops = {
+        key: "buzz.claude-code/bootloops",
+        title: "BootLoops",
+        group: "Plugins",
+      };
+      expect(cards.snapshot()).toEqual(
+        expect.arrayContaining(
+          settings
+            ? [
+                expect.objectContaining({
+                  key: "buzz.claude-code/credentials",
+                  title: "Claude",
+                  group: "Plugins",
+                }),
+                expect.objectContaining(bootloops),
+              ]
+            : [expect.objectContaining(bootloops)],
+        ),
       );
+      expect(cards.snapshot()).toHaveLength(settings ? 2 : 1);
       if (settings) {
         const parent = {
           version: 1,
@@ -66,7 +75,10 @@ it.each([true, false])(
           section: "buzz.claude-code/credentials",
           scope: null,
         } as const;
-        const Card = cards.snapshot()[0]?.component as FunctionComponent<
+        const Card = cards
+          .snapshot()
+          .find((card) => card.key === "buzz.claude-code/credentials")
+          ?.component as FunctionComponent<
           ComponentProps<SettingsCard["component"]>
         >;
         const presentation = () => {
@@ -141,7 +153,7 @@ it("observes saved sessions with the live status of running ones", () => {
     host: { request: vi.fn() },
     agents: {
       register: (registered: AgentType) => {
-        type = registered;
+        if (registered.id === TYPE_ID) type = registered;
       },
       relay: () => undefined,
     },
@@ -166,7 +178,7 @@ it("declares its harness to the gateway for attribution only, so the route never
     host: { request: vi.fn() },
     agents: {
       register: (registered: AgentType) => {
-        type = registered;
+        if (registered.id === TYPE_ID) type = registered;
       },
       relay: () => undefined,
     },
@@ -188,7 +200,7 @@ it("shares a Claude agent's model as the claude runtime and imports it back", ()
     host: { request: vi.fn() },
     agents: {
       register: (registered: AgentType) => {
-        type = registered;
+        if (registered.id === TYPE_ID) type = registered;
       },
       relay: () => undefined,
     },
@@ -260,7 +272,7 @@ it.each([true, false])(
       host: { request: vi.fn() },
       agents: {
         register: (registered: AgentType) => {
-          type = registered;
+          if (registered.id === TYPE_ID) type = registered;
         },
         relay: () => undefined,
       },
@@ -319,7 +331,7 @@ it("recommends a candidate only when Claude is signed in and lists its model and
     host: { request: vi.fn() },
     agents: {
       register: (registered: AgentType) => {
-        type = registered;
+        if (registered.id === TYPE_ID) type = registered;
       },
       relay: () => undefined,
     },
