@@ -12,6 +12,8 @@ import {
 import { resolveMatch, type Contribution } from "../../plugins/contributions";
 import type { ContributionReader, LinkRenderer } from "./contracts";
 import { ContributionBoundary, contributionKey } from "./ContributionBoundary";
+import { LinkPanelMenuItem } from "./LinkPanelMenuItem";
+import type { Panels, RegisteredPanel } from "../panels/service";
 import {
   ContextMenuRoot,
   ContextMenuTrigger,
@@ -100,6 +102,7 @@ export function MessageLink({
   url,
   children,
   registry,
+  panels,
   onOpenLink,
   canOpenLink,
   label,
@@ -114,6 +117,7 @@ export function MessageLink({
   url: string;
   children?: ReactNode;
   registry: ContributionReader<LinkRenderer> | undefined;
+  panels?: Pick<Panels, "resolve" | "subscribe"> | undefined;
   onOpenLink(url: string): boolean;
   canOpenLink?: ((url: string) => boolean) | undefined;
   label?: string | undefined;
@@ -147,7 +151,8 @@ export function MessageLink({
   const trigger = useRef<HTMLAnchorElement>(null);
   // Entering the card hides the row's actions; keep its lift while it's open.
   const lift = useRef(previewGap);
-  const panelTarget = !safeLinkUrl(url) && !isBuzzLink(url) && !!canOpenLink;
+  const web = safeLinkUrl(url);
+  const panelTarget = !web && !isBuzzLink(url) && !!canOpenLink;
   const internal = isBuzzLink(url) || panelTarget;
   const parsed = internal ? parseBuzzLink(url) : null;
   const destination = parsed?.format === "legacy" ? parsed : undefined;
@@ -248,6 +253,13 @@ export function MessageLink({
       : (byline ?? (chatName || undefined) ?? channelName));
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLAnchorElement>();
+  const openingPanel = useRef<{ url: string; panel: RegisteredPanel }>(
+    undefined,
+  );
+  const changeMenuOpen = (next: boolean) => {
+    if (next) openingPanel.current = undefined;
+    setMenuOpen(next);
+  };
   const [copying, setCopying] = useState(false);
   const busy = useRef(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean }>();
@@ -416,7 +428,7 @@ export function MessageLink({
           ) {
             event.preventDefault();
             setMenuAnchor(trigger.current ?? undefined);
-            setMenuOpen(true);
+            changeMenuOpen(true);
           }
         }}
       />
@@ -520,7 +532,23 @@ export function MessageLink({
     );
     if (!menu) return linked;
     return (
-      <ContextMenuRoot open={menuOpen} onOpenChange={setMenuOpen}>
+      <ContextMenuRoot
+        open={menuOpen}
+        onOpenChange={changeMenuOpen}
+        onOpenChangeComplete={(next) => {
+          if (next) return;
+          // Open after dismissal so the panel can take focus from the link.
+          const requested = openingPanel.current;
+          openingPanel.current = undefined;
+          if (
+            requested?.url === url &&
+            trigger.current?.isConnected &&
+            panels?.resolve(url) === requested.panel &&
+            canOpenLink?.(url)
+          )
+            openInternal();
+        }}
+      >
         {linked}
         <MenuPopup size="compact" anchor={menuAnchor} finalFocus={trigger}>
           {thread ? (
@@ -574,6 +602,16 @@ export function MessageLink({
             </MenuIcon>
             Copy link
           </MenuItem>
+          {external && web && panels && (
+            <LinkPanelMenuItem
+              panels={panels}
+              url={url}
+              canOpenLink={canOpenLink}
+              onOpen={(requested) => {
+                openingPanel.current = { url, panel: requested };
+              }}
+            />
+          )}
         </MenuPopup>
       </ContextMenuRoot>
     );
