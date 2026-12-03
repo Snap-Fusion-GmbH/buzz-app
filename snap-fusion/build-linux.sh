@@ -6,10 +6,13 @@
 # Upstream source plus build settings only:
 # - sign-in: the Snap Fusion workspace (Microsoft Entra) of the chosen
 #   environment is the sign-in server for its relay, and asks at launch;
-# - product name "Snap Fusion Buzz Foundation", distinct from a stock
-#   "Buzz Foundation" and the managed 0.6.x "Snap Fusion Buzz";
-# - no updater (BUZZ_UPDATER_* unset), so it never replaces itself with stock
-#   Buzz; no key-backup service.
+# - the signed release's identity (product "Snap Fusion Buzz Foundation",
+#   bundle com.snapfusion.buzz.foundation, executable
+#   snap-fusion-buzz-foundation), so a production build reads an installed
+#   release's data and keyring; staging gets its own identity and data;
+# - version X.Y.Z-local, below every released X.Y.Z-snap.N;
+# - no updater (BUZZ_UPDATER_* unset), so it never replaces itself; no
+#   key-backup service.
 #
 # The steps mirror upstream's .github/workflows/desktop-build.yml (Linux
 # release): pinned, checksum-verified AppImage tools, then scripts/fix-appimage.sh.
@@ -25,11 +28,18 @@ case $PROFILE in
     WORKSPACE=https://buzz-auth.snap-fusion.com
     RELAY_HOST=buzz.snap-fusion.com
     ID=snap-fusion
+    # Same as buzz-infra ops/releases/buzz_app/profile.json.
+    PRODUCT="Snap Fusion Buzz Foundation"
+    IDENTIFIER=com.snapfusion.buzz.foundation
+    BINARY=snap-fusion-buzz-foundation
     ;;
   staging)
     WORKSPACE=https://ca-buzz-workspace-stage.icypond-634fc079.northeurope.azurecontainerapps.io
     RELAY_HOST=ca-buzz-relay-stage.icypond-634fc079.northeurope.azurecontainerapps.io
     ID=snap-fusion-staging
+    PRODUCT="Snap Fusion Buzz Foundation Staging"
+    IDENTIFIER=com.snapfusion.buzz.foundation.staging
+    BINARY=snap-fusion-buzz-foundation-staging
     ;;
   *) echo "usage: $0 [production|staging]"; exit 2 ;;
 esac
@@ -38,6 +48,7 @@ esac
 TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*')
 VERSION=${TAG#v}
 [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "unexpected tag $TAG"; exit 1; }
+VERSION=$VERSION-local
 
 export BUZZ_BUILD_FEDERATED_IDENTITY_CONFIG
 BUZZ_BUILD_FEDERATED_IDENTITY_CONFIG=$(cat <<EOF
@@ -67,7 +78,7 @@ export PATH="$TOOLS:$PATH" APPIMAGETOOL_RUNTIME_FILE="$TOOLS/appimage-runtime"
 source bin/activate-hermit
 pnpm install --frozen-lockfile
 CONFIG=$(cat <<EOF
-{"version":"$VERSION","productName":"Snap Fusion Buzz Foundation","bundle":{"createUpdaterArtifacts":false}}
+{"version":"$VERSION","productName":"$PRODUCT","mainBinaryName":"$BINARY","identifier":"$IDENTIFIER","bundle":{"createUpdaterArtifacts":false}}
 EOF
 )
 rm -rf target/release/bundle/appimage
@@ -75,5 +86,13 @@ pnpm tauri build --ci --no-sign --bundles appimage --config "$CONFIG" -- --locke
 shopt -s nullglob
 images=(target/release/bundle/appimage/*.AppImage)
 test "${#images[@]}" -eq 1
-bash scripts/fix-appimage.sh "${images[0]}"
-echo "Built ${images[0]} ($PROFILE: $WORKSPACE)"
+# Upstream's fix-up expects the stock executable name usr/bin/Buzz; run it
+# with ours, and stop if its layout check no longer matches.
+FIX=$(mktemp)
+trap 'rm -f "$FIX"' EXIT
+sed -e "s#usr/bin/Buzz#usr/bin/$BINARY#g" -e "s#/Buzz\.bin#/$BINARY.bin#g" \
+  -e "s#exec -a \"Buzz\"#exec -a \"$BINARY\"#" scripts/fix-appimage.sh > "$FIX"
+grep -q "squashfs-root/usr/bin/$BINARY\"" "$FIX" && grep -q "/$BINARY.bin" "$FIX" || {
+  echo "scripts/fix-appimage.sh changed; update the renaming in $0"; exit 1; }
+bash "$FIX" "${images[0]}"
+echo "Built ${images[0]} ($PROFILE: $IDENTIFIER, $WORKSPACE)"
