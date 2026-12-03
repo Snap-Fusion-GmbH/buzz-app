@@ -118,22 +118,26 @@ it.each([
       },
       effect: vi.fn(),
     } as never);
-    expect(built).toHaveLength(1);
-    const { readyReads } = built[0] as {
-      readyReads?: (
-        agent: unknown,
-        signal: AbortSignal,
-        channelId: string | undefined,
-      ) => Promise<{ connection: unknown } | undefined>;
-    };
+    // Every runtime the plugin builds, such as BootLoops' beside Claude's.
+    expect(built.length).toBeGreaterThan(0);
     const settled = vi.fn();
-    const reads = readyReads?.(agent, new AbortController().signal, "dm");
-    void reads?.then(settled, settled);
+    const reads = built.map((runtime) => {
+      const { readyReads } = runtime as {
+        readyReads?: (
+          agent: unknown,
+          signal: AbortSignal,
+          channelId: string | undefined,
+        ) => Promise<{ connection: unknown } | undefined>;
+      };
+      const read = readyReads?.(agent, new AbortController().signal, "dm");
+      void read?.then(settled, settled);
+      return read;
+    });
     await new Promise((resolve) => setTimeout(resolve, 0));
     // A community still connecting holds the reads back.
     expect(settled).not.toHaveBeenCalled();
     c.ready();
-    expect((await reads)?.connection).toBe(session);
+    for (const read of reads) expect((await read)?.connection).toBe(session);
     expect(communities).toHaveBeenCalledWith(agent.key);
   },
 );
