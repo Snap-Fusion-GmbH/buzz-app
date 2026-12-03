@@ -36,9 +36,20 @@ a merge conflicts, keep upstream's code and reapply the lines marked
 ## Build (Linux AppImage)
 
 ```sh
-snap-fusion/build-linux.sh             # production (for colleagues)
-snap-fusion/build-linux.sh staging     # staging (testing)
+snap-fusion/build-linux.sh             # production
+snap-fusion/build-linux.sh staging     # staging
 ```
+
+Use it to test a change before release. A production build has the signed
+release's identity (bundle `com.snapfusion.buzz.foundation`, executable
+`snap-fusion-buzz-foundation`), so it opens an installed release's workspace,
+key and agents. Only one of them runs at a time: quit the installed app before
+starting the AppImage. Each launch also claims `buzz://` links; starting the
+installed app again takes them back. Its version is `X.Y.Z-local`, below every
+release, and it has no updater. A staging build has its own identity
+(`com.snapfusion.buzz.foundation.staging`) and data.
+
+Colleagues install the signed releases from buzz-infra, not these builds.
 
 Production uses `buzz-auth.snap-fusion.com` (sign-in workspace) and
 `buzz.snap-fusion.com` (relay). The hostnames are built into the app; the
