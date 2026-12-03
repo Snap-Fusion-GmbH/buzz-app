@@ -573,6 +573,14 @@ export const ClaudeLogoIcon = defineIcon("custom", ClaudeLogoArtwork, {
   intendedSizes: [{ width: 32, height: 32 }],
 });
 
+import { BootLoopsLogoArtwork } from "./BootLoopsLogo";
+export const BootLoopsLogoIcon = defineIcon("custom", BootLoopsLogoArtwork, {
+  meaning: "BootLoops harness",
+  category: "Custom brand mark",
+  provenance: "Original BootLoops mark drawn for the Buzz harness",
+  intendedSizes: [{ width: 32, height: 32 }],
+});
+
 export const CodexLogoIcon = defineIcon("custom", CodexLogoArtwork, {
   meaning: "Codex harness",
   category: "Custom brand mark",
