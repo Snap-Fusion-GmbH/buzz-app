@@ -15,7 +15,6 @@ import type { Context } from "@deepseek-ai/cordis";
 import { ClaudeLogoIcon } from "../../shared/design-system/icons";
 import { bootloopsVariant } from "../bootloops";
 import type { ClaudeVariant } from "./variant";
-import type { Host } from "../../features/host/service";
 import { claudeRun, TYPE_ID } from "./run";
 import {
   followRecommended,
@@ -27,7 +26,9 @@ import { ClaudeDefaults } from "./defaults";
 import { HARNESS } from "./attribution";
 import { routeFor, upstreamFor } from "../../features/agents/gateway/route";
 import { ClaudeRuntime, type Config, config, DEFAULT_CONFIG } from "./runtime";
-import { ClaudeSetup, withScript } from "./setup";
+import { ClaudeSetup } from "./setup";
+import { claudeNative, type NativeHost, withClaude } from "./native";
+import type { Host } from "../../features/host/service";
 import { createTabs } from "./tabs";
 import { targetKey } from "../../features/navigation/targets";
 import { activeRoute, routeLabel } from "../../features/agents/model-routes";
@@ -52,14 +53,54 @@ const CLAUDE: ClaudeVariant = {
 /** What every type on Buzz's Claude runtime shares: one setup, its
  * defaults, and whether each type's agents need Buzz's copy now. */
 type Shared = Readonly<{
-  spawn: ReturnType<typeof withScript> | undefined;
-  readFile: Host["readFile"];
+  spawn: ReturnType<typeof withClaude> | undefined;
+  native: ReturnType<typeof claudeNative> | undefined;
   setup: ClaudeSetup;
   recommended: ReturnType<typeof recommendedRun>;
   providerDefaults: ClaudeDefaults;
   needs: Map<string, boolean>;
   destination: Readonly<Record<string, string>> | undefined;
 }>;
+
+/** The host commands Claude's steps run on, when this host has them all. */
+function nativeHost(host: Host): NativeHost | undefined {
+  const {
+    managed,
+    platform,
+    privateFolder,
+    envPresent,
+    readFile,
+    readFilePage,
+    stat,
+    listFiles,
+    resolveDirectory,
+  } = host;
+  if (
+    !managed ||
+    !platform ||
+    !privateFolder ||
+    !envPresent ||
+    !readFile ||
+    !readFilePage ||
+    !stat ||
+    !listFiles ||
+    !resolveDirectory
+  )
+    return undefined;
+  const bind = <F extends (...args: never[]) => unknown>(f: F) =>
+    f.bind(host) as F;
+  return {
+    managed,
+    platform: bind(platform),
+    privateFolder: bind(privateFolder),
+    envPresent: bind(envPresent),
+    readFile: bind(readFile),
+    readFilePage: bind(readFilePage),
+    stat: bind(stat),
+    listFiles: bind(listFiles),
+    resolveDirectory: bind(resolveDirectory),
+  };
+}
 
 export const inject = [
   "agents",
@@ -69,13 +110,15 @@ export const inject = [
   "settingsCards",
 ];
 export const apply: PluginModule["apply"] = (ctx) => {
-  // Only the desktop app can start `claude`, and setup and file uploads run
-  // `bash` and `base64`, which stock Windows lacks; no unusable type elsewhere.
-  if (!isTauri() || !/Mac|Linux/i.test(navigator.platform)) return;
+  // Only the desktop app can start `claude`; no unusable type elsewhere.
+  if (!isTauri() || !/Mac|Linux|Win/i.test(navigator.platform)) return;
   const { agents, host } = ctx;
-  const spawn = host.spawn && withScript(host.spawn.bind(host));
-  const readFile = host.readFile?.bind(host);
-  const setup = new ClaudeSetup(spawn, (input) => host.request(input));
+  const calls = nativeHost(host);
+  // Built once: history read through it is kept for it, shared by Activity
+  // and Usage.
+  const native = calls && claudeNative(calls);
+  const spawn = host.spawn && calls && withClaude(host.spawn.bind(host), calls);
+  const setup = new ClaudeSetup(spawn, (input) => host.request(input), native);
   // Older replacement auth implementations need not provide key management.
   const { Settings } = setup.auth as {
     Settings?: ComponentType<{
@@ -137,7 +180,7 @@ export const apply: PluginModule["apply"] = (ctx) => {
   const providerDefaults = new ClaudeDefaults(agents.storage, recommended);
   const shared: Shared = {
     spawn,
-    readFile,
+    native,
     setup,
     recommended,
     providerDefaults,
@@ -147,7 +190,13 @@ export const apply: PluginModule["apply"] = (ctx) => {
       : undefined,
   };
   registerClaudeType(ctx, shared, CLAUDE);
-  registerClaudeType(ctx, shared, bootloopsVariant(ctx, spawn, agents.storage));
+  // BootLoops' toolkit steps run in bash, which stock Windows lacks.
+  if (/Mac|Linux/i.test(navigator.platform))
+    registerClaudeType(
+      ctx,
+      shared,
+      bootloopsVariant(ctx, spawn, agents.storage),
+    );
   if (spawn) {
     const timer = setInterval(
       () => void setup.update(needsCopy(shared)),
@@ -169,7 +218,7 @@ function registerClaudeType(
   variant: ClaudeVariant,
 ) {
   const { agents, host } = ctx;
-  const { spawn, readFile, setup, recommended, providerDefaults } = shared;
+  const { spawn, native, setup, recommended, providerDefaults } = shared;
   const typeKey = `${ctx.pluginOwner?.id ?? "buzz.claude-code"}/${variant.typeId}`;
   /** What an agent on Recommended runs on, found before its first run. */
   const follow = (agent: AgentHandle | undefined) =>
@@ -180,6 +229,7 @@ function registerClaudeType(
   const runtime = new ClaudeRuntime(
     {
       ...(spawn ? { spawn: setup.auth.authorize(spawn, true) } : {}),
+      ...(native ? { native } : {}),
       ...(host.resolveDirectory
         ? { resolveDirectory: host.resolveDirectory.bind(host) }
         : {}),
@@ -316,6 +366,7 @@ function registerClaudeType(
     }),
     conversationFolders: true,
     conversationSections: true,
+    conversationAddsAttention: true,
     notes: true,
     hooks: { events: CLAUDE_HOOK_EVENTS },
     retire: (pubkey) => runtime.retire(pubkey),
@@ -400,32 +451,31 @@ function registerClaudeType(
         (model || variant.title)
       );
     },
-    ...(spawn &&
-      readFile && {
-        usage: async (agent, { since, signal }) => {
-          if (await agents.inspectExecution(agent.key))
-            throw new Error("Usage is unavailable for remote Claude agents.");
-          // Its workspace's sessions, and those of each conversation folder.
-          const found = await Promise.all(
-            runtime
-              .sessionPlaces(agent.key, config(agent.config).workspace)
-              .map(({ place, saved, standalone }) =>
-                readUsage(
-                  { spawn, readFile },
-                  place,
-                  agent.key,
-                  saved,
-                  since,
-                  signal,
-                  standalone,
-                ),
+    ...(native && {
+      usage: async (agent, { since, signal }) => {
+        if (await agents.inspectExecution(agent.key))
+          throw new Error("Usage is unavailable for remote Claude agents.");
+        // Its workspace's sessions, and those of each conversation folder.
+        const found = await Promise.all(
+          runtime
+            .sessionPlaces(agent.key, config(agent.config).workspace)
+            .map(({ place, saved, standalone }) =>
+              readUsage(
+                { native },
+                place,
+                agent.key,
+                saved,
+                since,
+                signal,
+                standalone,
               ),
-          );
-          return (await runtime.withWakes(agent.key, found.flat())).sort(
-            (a, b) => b.lastAt - a.lastAt,
-          );
-        },
-      }),
+            ),
+        );
+        return (await runtime.withWakes(agent.key, found.flat())).sort(
+          (a, b) => b.lastAt - a.lastAt,
+        );
+      },
+    }),
     provider: {
       snapshot: setup.providerSnapshot,
       subscribe: setup.subscribe,
