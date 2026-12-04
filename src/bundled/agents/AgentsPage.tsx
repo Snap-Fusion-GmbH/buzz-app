@@ -1,4 +1,8 @@
 import { AISettingsIcon } from "../../features/agents/AISettings";
+import {
+  splitChecked,
+  useCheckedAtOpen,
+} from "../../features/search/checked-first";
 import { candidatesFor, onAutomatic } from "../../features/agents/recommended";
 import { visibleTeams } from "../../features/agents/visible-teams";
 import { profileKey } from "../../features/profiles/target";
@@ -2769,6 +2773,16 @@ function TeamEditor({
         !listed.some((item) => item.pubkey === agent.pubkey),
     ),
   ];
+  // Members when the editor opened, or a revert last applied, list first;
+  // checking one moves no row.
+  const membersAtOpen = new Set(
+    useCheckedAtOpen(members, String(opened?.revision ?? "")),
+  );
+  const ordered = splitChecked(
+    choices,
+    membersAtOpen,
+    (agent) => agent.pubkey,
+  ).flat();
   // What Save gets: members among these choices, ones the team already has,
   // and agents here in other communities.
   const kept = members.filter(
@@ -2885,7 +2899,7 @@ function TeamEditor({
       <Section title="Members">
         {choices.length ? (
           <div className="grid gap-2">
-            {choices.map((agent) => (
+            {ordered.map((agent) => (
               <Checkbox
                 key={agent.pubkey}
                 label={agent.name}
