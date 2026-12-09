@@ -28,13 +28,19 @@ import { routeFor, upstreamFor } from "../../features/agents/gateway/route";
 import { ClaudeRuntime, type Config, config, DEFAULT_CONFIG } from "./runtime";
 import { ClaudeSetup } from "./setup";
 import { claudeNative, type NativeHost, withClaude } from "./native";
-import type { Host } from "../../features/host/service";
+import { bundledFileWrites, type Host } from "../../features/host/service";
 import { createTabs } from "./tabs";
 import { targetKey } from "../../features/navigation/targets";
 import { activeRoute, routeLabel } from "../../features/agents/model-routes";
 import type { ClaudeConnection } from "./ClaudeSettings";
 import { readUsage } from "./usage";
+import { usageCache } from "../../features/agents/session-usage";
 import { usageOn } from "../../features/agents/standalone-sessions";
+import {
+  claudeConfigRead,
+  claudeSnapshot,
+  claudeUserConfig,
+} from "./inherited";
 
 export { TYPE_ID };
 /** How often Buzz's copy of Claude looks for a new release. */
@@ -220,18 +226,39 @@ function registerClaudeType(
   const { agents, host } = ctx;
   const { spawn, native, setup, recommended, providerDefaults } = shared;
   const typeKey = `${ctx.pluginOwner?.id ?? "buzz.claude-code"}/${variant.typeId}`;
+  const files = host.readFile?.bind(host);
+  // Claude Code's own config, read where `CLAUDE_CONFIG_DIR` puts it.
+  const readFile =
+    files &&
+    claudeConfigRead(
+      files,
+      async () =>
+        (await host.envFolder?.("claude", "CLAUDE_CONFIG_DIR")) ?? null,
+    );
   /** What an agent on Recommended runs on, found before its first run. */
   const follow = (agent: AgentHandle | undefined) =>
     providerDefaults.follow(
       agents.snapshot().running.find((item) => item.key === agent?.key)?.config,
     );
+  const writes = bundledFileWrites(host);
   // No turn starts without credentials.
   const runtime = new ClaudeRuntime(
     {
       ...(spawn ? { spawn: setup.auth.authorize(spawn, true) } : {}),
       ...(native ? { native } : {}),
+      ...(readFile ? { readFile } : {}),
       ...(host.resolveDirectory
         ? { resolveDirectory: host.resolveDirectory.bind(host) }
+        : {}),
+      ...(host.privateFolder && writes
+        ? {
+            privateFolder: host.privateFolder.bind(host),
+            writeFile: writes.writeFile,
+            removeFile: writes.removeFile,
+            ...(host.listEntries
+              ? { listEntries: host.listEntries.bind(host) }
+              : {}),
+          }
         : {}),
     },
     (key) =>
@@ -452,6 +479,8 @@ function registerClaudeType(
       );
     },
     ...(native && {
+      // Claude Code deletes transcripts after 30 days by default.
+      usageDays: 30,
       usage: async (agent, { since, signal }) => {
         if (await agents.inspectExecution(agent.key))
           throw new Error("Usage is unavailable for remote Claude agents.");
@@ -461,7 +490,7 @@ function registerClaudeType(
             .sessionPlaces(agent.key, config(agent.config).workspace)
             .map(({ place, saved, standalone }) =>
               readUsage(
-                { native },
+                { native, usage: usageCache(agent) },
                 place,
                 agent.key,
                 saved,
@@ -471,9 +500,12 @@ function registerClaudeType(
               ),
             ),
         );
-        return (await runtime.withWakes(agent.key, found.flat())).sort(
-          (a, b) => b.lastAt - a.lastAt,
-        );
+        return (
+          await runtime.withLauncherSessionIds(
+            agent.key,
+            await runtime.withWakes(agent.key, found.flat()),
+          )
+        ).sort((a, b) => b.lastAt - a.lastAt);
       },
     }),
     provider: {
@@ -534,6 +566,36 @@ function registerClaudeType(
       },
     ],
     // A mention during the first download waits for it, within its deadline.
+    mcpServers: {
+      transports: ["stdio", "http"],
+      label: "Claude Code",
+      inherited: async (agent) => {
+        if (agent.protection) return { servers: [] };
+        // One read of each file serves the list and the comparison.
+        // Saved or not, the folder its processes start in.
+        const { workspace } = config(agent.config);
+        const user = readFile && claudeUserConfig(readFile);
+        const listing = claudeSnapshot(
+          readFile,
+          workspace,
+          host.resolveDirectory?.bind(host),
+          user,
+        );
+        const [{ servers }, changed] = await Promise.all([
+          listing,
+          runtime.nativeMcpChanged(
+            agent.key,
+            user
+              ? {
+                  user,
+                  folders: new Map([[workspace, listing]]),
+                }
+              : undefined,
+          ),
+        ]);
+        return { servers, changed };
+      },
+    },
     ...claudeRun(runtime, async (signal, agent) => {
       // A remote target runs Recommended on its own default.
       if (agent && (await agents.inspectExecution(agent.key))) return;
