@@ -95,6 +95,7 @@ function mount(
     onPasteTooLong?: () => void;
     links?: boolean;
     acceptRecipient?: EditableInputProps["acceptRecipient"];
+    onPastedMentions?: EditableInputProps["onPastedMentions"];
     onEditLink?: EditableInputProps["onEditLink"];
   } = {},
 ) {
@@ -126,6 +127,7 @@ function mount(
             ...(options.links ? linkDecorations(current.text) : []),
           ].sort((a, b) => a.start - b.start)
         }
+        onPastedMentions={options.onPastedMentions}
         {...(options.acceptRecipient
           ? { acceptRecipient: options.acceptRecipient }
           : {})}
@@ -3819,6 +3821,68 @@ function clipboard(input: ComposerInputElement, type: "copy" | "cut") {
   });
   return { text: data.get("text/plain"), html: data.get("text/html") };
 }
+it.each(["copy", "cut"] as const)(
+  "leaves the system clipboard alone on %s with nothing selected",
+  (type) => {
+    const h = mount("Draft");
+    act(() => h.input.setSelectionRange(2, 2));
+    const setData = vi.fn();
+    let unprevented = true;
+    act(() => {
+      unprevented = fireEvent[type](h.input, { clipboardData: { setData } });
+    });
+    expect(setData).not.toHaveBeenCalled();
+    expect(unprevented).toBe(false);
+    expect(h.input).toHaveValue("Draft");
+  },
+);
+it.each(["copy", "cut"] as const)(
+  "leaves the system clipboard alone on %s after Select All in an empty draft",
+  (type) => {
+    const h = mount("");
+    fireEvent.keyDown(h.input, { key: "a", ctrlKey: true });
+    const setData = vi.fn();
+    let unprevented = true;
+    act(() => {
+      unprevented = fireEvent[type](h.input, { clipboardData: { setData } });
+    });
+    expect(setData).not.toHaveBeenCalled();
+    expect(unprevented).toBe(false);
+  },
+);
+it.each(["blockquote", "code_block"] as const)(
+  "still copies and cuts Select All over an empty %s",
+  (format) => {
+    for (const type of ["copy", "cut"] as const) {
+      const h = mount();
+      act(() => h.input.toggleFormat(format));
+      fireEvent.keyDown(h.input, { key: "a", ctrlKey: true });
+      expect(clipboard(h.input, type).html).toBeTruthy();
+      cleanup();
+    }
+  },
+);
+it("copies a DOM range the editor has not adopted yet with its mention", () => {
+  const h = mount(`Hi ${micLink} end`);
+  act(() => h.input.setSelectionRange(0, 0));
+  const paragraph = h.input.querySelector("p");
+  if (!paragraph) throw new Error("Editor paragraph unavailable");
+  document.getSelection()?.selectAllChildren(paragraph);
+  const copied = clipboard(h.input, "copy");
+  expect(copied.text).toBe(`Hi ${micLink} end`);
+  expect(readBack(copied.html)).toBe(`Hi ${micLink} end`);
+  expect(h.markdown()).toBe(`Hi ${micLink} end`);
+});
+it("cuts a DOM range the editor has not adopted yet through the editor", () => {
+  const h = mount(`Hi ${micLink} end`);
+  act(() => h.input.setSelectionRange(0, 0));
+  const paragraph = h.input.querySelector("p");
+  if (!paragraph) throw new Error("Editor paragraph unavailable");
+  document.getSelection()?.selectAllChildren(paragraph);
+  const cut = clipboard(h.input, "cut");
+  expect(readBack(cut.html)).toBe(`Hi ${micLink} end`);
+  expect(h.markdown()).toBe("");
+});
 /** What the paste side makes of a `text/html` payload. */
 function readBack(html: string | undefined) {
   const template = document.createElement("template");
@@ -3888,6 +3952,45 @@ it.each([
   const target = mount();
   paste(target.input, copied.text ?? "", copied.html);
   expect(target.markdown()).toBe(h.markdown());
+});
+
+it("restores the formatted pasted fragment when a pending handle stays literal", () => {
+  let id = "";
+  const h = mount("", {
+    onPastedMentions: (chips) => {
+      id = chips[0]?.id ?? "";
+    },
+  });
+  paste(
+    h.input,
+    "Hi @unknown",
+    copyHtml("Hi <strong>@unk<em>nown</em></strong>"),
+  );
+  expect(h.draft().pending).toHaveLength(1);
+  act(() => h.input.settlePendingMention(id, null));
+  expect(h.draft().pending).toBeUndefined();
+  expect(h.input).toHaveValue("Hi @unknown");
+  expect(h.input.querySelector("strong")).toHaveTextContent("@unknown");
+  expect(h.input.querySelector("em")).toHaveTextContent("nown");
+  act(() => h.input.undo(false));
+  expect(h.input).toHaveValue("");
+  act(() => h.input.undo(true));
+  expect(h.input.querySelector("strong")).toHaveTextContent("@unknown");
+  expect(h.input.querySelector("em")).toHaveTextContent("nown");
+});
+
+it("keeps formatting added to a pasted handle when an adjacent edit returns it to text", async () => {
+  const h = mount("", { onPastedMentions: vi.fn() });
+  paste(h.input, "Ask @unknown");
+  expect(h.draft().pending).toHaveLength(1);
+  act(() => {
+    h.input.setSelectionRange(4, h.input.value.length);
+    h.input.toggleFormat("spoiler");
+    h.input.setSelectionRange(h.input.value.length, h.input.value.length);
+  });
+  await h.user.keyboard("s");
+  expect(h.draft().pending).toBeUndefined();
+  expect(h.input.querySelector("[data-spoiler]")).toHaveTextContent("@unknown");
 });
 
 it("uses plain text when pasting rich content into an existing code block", async () => {
