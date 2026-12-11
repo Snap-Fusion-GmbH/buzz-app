@@ -137,7 +137,7 @@ export function SoloWorkspaces({
   sidebarRows = emptyRows,
   compose,
   workspaceComposition,
-  open,
+  open: openChat,
 }: {
   compose?: ComposeWorkspaces | undefined;
   /** The open chat keeps its unreads-first place until you leave it. */
@@ -329,7 +329,7 @@ export function SoloWorkspaces({
   const waiting = useWaitingChannels(
     session.unread,
     snapshot.data?.muted,
-    open,
+    openChat,
   );
   const assigned = snapshot.data?.assignments ?? {};
   const assignmentFor = (item: ChatListItem) =>
@@ -705,7 +705,6 @@ export function SoloWorkspaces({
             }
             actions={
               <>
-                {trailing?.hasInteractiveDecoration && newTask}
                 {overflow}
                 {newTask == null &&
                   (trailing?.metadata == null ||
@@ -729,7 +728,7 @@ export function SoloWorkspaces({
                         )}
                     </>
                   )}
-                {!trailing?.hasInteractiveDecoration && newTask}
+                {newTask}
               </>
             }
           >
@@ -737,6 +736,7 @@ export function SoloWorkspaces({
               sectionKey={projectKey}
               groupIndex={groupIndex}
               reorderable={reorderable}
+              groupScope={sharedFrame ? "workspace" : undefined}
             >
               {primary}
             </WorkspaceDragHandle>
@@ -797,6 +797,7 @@ export function SoloWorkspaces({
                 movable={!dormantAssignments?.has(item.id)}
                 sectionKey={project.id}
                 channel={channel}
+                selected={openChat === item.id}
                 renameable={canRename(project.id, channel)}
                 lifecycle={!!handoff}
                 session={session}
@@ -1205,6 +1206,7 @@ const SoloChatEntry = memo(function SoloChatEntry({
   movable,
   sectionKey,
   channel,
+  selected,
   renameable,
   lifecycle,
   session,
@@ -1221,6 +1223,7 @@ const SoloChatEntry = memo(function SoloChatEntry({
   movable: boolean;
   sectionKey: string;
   channel: ChannelSummary | undefined;
+  selected: boolean;
   renameable: boolean;
   lifecycle: boolean;
   session: RelaySession;
@@ -1280,6 +1283,7 @@ const SoloChatEntry = memo(function SoloChatEntry({
       session={session}
       channel={channel}
       sectionKey={sectionKey}
+      selected={selected}
       entries={sidebarRows}
       onHiddenChange={onHiddenChange}
     >
@@ -1294,6 +1298,7 @@ function ContributedSoloRow({
   session,
   channel,
   sectionKey,
+  selected,
   entries,
   children,
   onHiddenChange,
@@ -1301,6 +1306,7 @@ function ContributedSoloRow({
   session: RelaySession;
   channel: ChannelSummary;
   sectionKey: string;
+  selected: boolean;
   entries: readonly RegisteredSidebarRows[];
   children: ReactElement;
   onHiddenChange: (id: string, hidden: boolean) => () => void;
@@ -1319,8 +1325,8 @@ function ContributedSoloRow({
   );
   const unread = useSyncExternalStore(subscribe, snapshot, snapshot);
   const row = useMemo(
-    () => sidebarRow(channel, sectionKey, unread),
-    [channel, sectionKey, unread],
+    () => sidebarRow(channel, sectionKey, unread, selected),
+    [channel, sectionKey, unread, selected],
   );
   return (
     <SidebarRowRenderer
@@ -1359,6 +1365,7 @@ function DropProject({
     data: {
       group: reorderable,
       groupIndex,
+      groupScope: shared ? "workspace" : undefined,
       accepts: shared ? sidebarDropRowKinds(projectKey) : undefined,
     },
     disabled,
@@ -1394,6 +1401,7 @@ function WorkspaceDragHandle({
   sectionKey: string;
   groupIndex: number;
   reorderable: boolean;
+  groupScope?: string | undefined;
 }) {
   const drag = useSidebarSectionDrag(options);
   // Preserve the heading recipe's direct trigger and the composed workspace's
@@ -1466,7 +1474,8 @@ function ChatActionsMenu({
       />
       <MenuPopup
         aria-label={`Actions for ${title}`}
-        align="end"
+        side="right"
+        align="start"
         finalFocus={restoreFocus}
       >
         {menuContent}

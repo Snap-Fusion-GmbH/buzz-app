@@ -3,6 +3,7 @@ import {
   DragOverlay,
   PointerSensor,
   type CollisionDetection,
+  type PointerSensorProps,
   type Modifier,
   pointerWithin,
   useDndContext,
@@ -25,10 +26,14 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { SidebarSection } from "../../bundled/channels/SidebarSection";
-import type { SidebarRowKind } from "../../bundled/channels/sidebar-sections";
+import {
+  sidebarDropRowKinds,
+  type SidebarRowKind,
+} from "../../bundled/channels/sidebar-sections";
 import { NavigationSectionHeading } from "../../shared/design-system/ui/NavigationSection";
 import { Panel } from "../../shared/design-system/ui/Panel";
 import styles from "../../bundled/channels/Channels.module.css";
+import { ROW_CLICK_SLOP } from "./pressed-row-click";
 
 const Writable = createContext(false);
 
@@ -43,8 +48,11 @@ export const sidebarCollisions: CollisionDetection = (args) => {
           data.current.accepts.includes(args.active.data.current?.rowKind),
       ),
     });
+  const scope = args.active.data.current?.groupScope;
   const groups = args.droppableContainers
-    .filter(({ data }) => data.current?.group)
+    .filter(
+      ({ data }) => data.current?.group && data.current?.groupScope === scope,
+    )
     .sort((a, b) => a.data.current?.groupIndex - b.data.current?.groupIndex);
   const pointer = args.pointerCoordinates;
   const hit = pointerWithin({ ...args, droppableContainers: groups })[0];
@@ -100,6 +108,27 @@ export const sidebarCollisions: CollisionDetection = (args) => {
 // sensors, and re-render every draggable row, on each sidebar render.
 const pointerSensorOptions = { activationConstraint: { distance: 6 } };
 
+const rowSensorOptions = {
+  activationConstraint: { distance: ROW_CLICK_SLOP },
+};
+
+const channelsRowKinds = sidebarDropRowKinds("channels");
+
+/**
+ * A Channels row (a channel or forum) is a click target first: a press that
+ * drifts a few pixels as the button goes down still selects it instead of
+ * starting a move. Other rows and cards keep the shorter pull.
+ */
+class SidebarPointerSensor extends PointerSensor {
+  constructor(props: PointerSensorProps) {
+    super(
+      channelsRowKinds.includes(props.activeNode.data.current?.rowKind)
+        ? { ...props, options: rowSensorOptions }
+        : props,
+    );
+  }
+}
+
 /**
  * A card dragged by its body shows only its header, and that header follows
  * the pointer where it grabbed the body rather than the body's top edge.
@@ -142,7 +171,9 @@ export function ChannelSidebarDnd({
     group: boolean;
     headerless: boolean;
   }>();
-  const sensors = useSensors(useSensor(PointerSensor, pointerSensorOptions));
+  const sensors = useSensors(
+    useSensor(SidebarPointerSensor, pointerSensorOptions),
+  );
   return (
     <DndContext
       sensors={sensors}
@@ -449,16 +480,19 @@ export function useSidebarSectionDrag({
   reorderable,
   groupIndex,
   headerless = false,
+  groupScope,
 }: {
   sectionKey: string;
   reorderable: boolean;
   groupIndex: number;
   /** Dragged by its whole body: a press in one of its fields edits it. */
   headerless?: boolean;
+  /** Limits card drops to sibling cards in the same container. */
+  groupScope?: string | undefined;
 }) {
   const drag = useDraggable({
     id: sectionKey,
-    data: { group: true, groupIndex, headerless },
+    data: { group: true, groupIndex, headerless, groupScope },
     disabled: !reorderable,
   });
   const suppressClick = useRef(false);
