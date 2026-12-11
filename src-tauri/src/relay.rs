@@ -2529,7 +2529,7 @@ pub(crate) async fn save_media(
         .map_err(|_| "Media download interrupted".to_owned())?
 }
 
-/// Saves an agent snapshot the app built to Downloads as media is saved, and
+/// Saves an agent or team snapshot the app built to Downloads as media is saved, and
 /// returns where. WKWebView cannot save a `blob:` link without a sandbox failure.
 #[tauri::command]
 pub(crate) async fn file_download<R: tauri::Runtime>(
@@ -2548,7 +2548,9 @@ pub(crate) async fn file_download<R: tauri::Runtime>(
         })
         .filter(|name| {
             safe_download_name(name)
-                && (name.ends_with(".agent.png") || name.ends_with(".agent.json"))
+                && (name.ends_with(".agent.png")
+                    || name.ends_with(".agent.json")
+                    || name.ends_with(".team.json"))
         })
         .ok_or("Invalid file name")?
         .into_owned();

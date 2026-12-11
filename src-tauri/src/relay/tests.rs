@@ -2306,6 +2306,11 @@ fn file_downloads_need_a_safe_name_and_bounded_raw_bytes() {
         "File body must be raw bytes"
     );
     assert_eq!(save(name, InvokeBody::Raw(Vec::new())), "Invalid file");
+    // Team exports pass the name check too.
+    assert_eq!(
+        save("LENR-Research.team.json", InvokeBody::Raw(Vec::new())),
+        "Invalid file"
+    );
     assert_eq!(
         save(name, InvokeBody::Raw(vec![0; FILE_DOWNLOAD_MAX + 1])),
         "Invalid file"
