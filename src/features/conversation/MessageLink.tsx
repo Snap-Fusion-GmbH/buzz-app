@@ -48,7 +48,12 @@ import {
   openSavedDownload,
   savedDownloadStatus,
 } from "../messages/native-download";
-import { parseBuzzLink, isBuzzLink } from "../navigation/buzz-links";
+import {
+  canonicalBuzzLink,
+  parseBuzzLink,
+  isBuzzLink,
+} from "../navigation/buzz-links";
+import { splitPartition } from "../relay/partition";
 import { safeLinkUrl } from "../relay/message-content";
 import { canonicalDetailsName } from "../relay/channel-details-protocol";
 import {
@@ -60,6 +65,7 @@ import {
   LinkLabelContext,
   LinkContentContext,
   LinkSessionContext,
+  LinkCommunityOriginContext,
   LinkMessageIdContext,
   LinkPreviewContext,
   LinkThreadTabContext,
@@ -115,6 +121,7 @@ export function MessageLink({
   directoryLabel,
   session,
   scope,
+  communityOrigin: explicitCommunityOrigin,
   interactive = true,
   channelPrivate = false,
   channelSolo = false,
@@ -134,6 +141,9 @@ export function MessageLink({
   directoryLabel?: string | undefined;
   session?: RelaySession | ComposerSession | undefined;
   scope?: string | undefined;
+  /** Community HTTPS origin when rendered without a session or partition scope
+   * (e.g. the Huddle companion window). */
+  communityOrigin?: string | undefined;
   interactive?: boolean;
   channelPrivate?: boolean;
   /** The joined list holds the destination as a Solo chat, confirmed or not. */
@@ -151,7 +161,14 @@ export function MessageLink({
     registry?.snapshot ?? snapshot,
     registry?.snapshot ?? snapshot,
   );
-  const renderer = resolveLink(url, renderers);
+  const contextCommunityOrigin = useContext(LinkCommunityOriginContext);
+  const communityOrigin =
+    explicitCommunityOrigin ??
+    splitPartition(scope ?? session?.scope ?? "")?.communityOrigin ??
+    contextCommunityOrigin;
+  const buzz = isBuzzLink(url, communityOrigin);
+  const canonical = buzz ? canonicalBuzzLink(url, communityOrigin) : null;
+  const renderer = resolveLink(canonical ?? url, renderers);
   const [unavailable, setUnavailable] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [description, setDescription] = useState<string>();
@@ -164,9 +181,9 @@ export function MessageLink({
   // Entering the card hides the row's actions; keep its lift while it's open.
   const lift = useRef(previewGap);
   const web = safeLinkUrl(url);
-  const panelTarget = !web && !isBuzzLink(url) && !!canOpenLink;
-  const internal = isBuzzLink(url) || panelTarget;
-  const parsed = internal ? parseBuzzLink(url) : null;
+  const panelTarget = !web && !buzz && !!canOpenLink;
+  const internal = buzz || panelTarget;
+  const parsed = internal ? parseBuzzLink(url, communityOrigin) : null;
   const destination = parsed?.format === "legacy" ? parsed : undefined;
   const host = fullSession(session);
   // Any Buzz link names a channel the reader may not have joined. A composer
@@ -277,7 +294,7 @@ export function MessageLink({
   const [notice, setNotice] = useState<{ text: string; error: boolean }>();
   if (!active && menuOpen) setMenuOpen(false);
   if (!active && notice) setNotice(undefined);
-  const external = /^https?:\/\//i.test(url);
+  const external = !internal && /^https?:\/\//i.test(url);
   // Relay media needs the reader's signed read, which a browser never sends:
   // the web host's proxy signs it, and the desktop downloads and opens it.
   const mediaSource = external ? media?.(url) : undefined;
@@ -687,7 +704,9 @@ export function MessageLink({
                   <LinkSessionContext
                     value={active && interactive ? host : undefined}
                   >
-                    {result}
+                    <LinkCommunityOriginContext value={communityOrigin}>
+                      {result}
+                    </LinkCommunityOriginContext>
                   </LinkSessionContext>
                 </LinkAccessibleNameContext>
               </LinkPreviewContext>

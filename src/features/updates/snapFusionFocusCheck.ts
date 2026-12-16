@@ -1,9 +1,9 @@
 /**
  * Snap Fusion: check the update feed when the window regains focus, so a
  * published release shows its Update button right away. Throttled so that
- * switching windows does not hammer the feed. Kept in its own file to keep
- * the patch to upstream's updates.ts at two lines.
+ * switching windows does not hammer the feed.
  */
+export const SNAP_UPDATE_INTERVAL_MS = 5 * 60 * 1000;
 export const FOCUS_UPDATE_CHECK_MIN_GAP_MS = 60 * 1000;
 
 export function checkUpdatesOnFocus(

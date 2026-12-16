@@ -9,10 +9,11 @@ branch (`chore: sync upstream vX.Y.Z into fork`) with buzz-infra's
 
 Kept tiny so upstream merges stay clean:
 
-- `src/features/updates/updates.ts`: background checks every 5 minutes
-  (upstream: hourly), and `backgroundCheck` is exposed (two marked lines).
+- `src/features/updates/updates.ts` takes an optional polling interval. The
+  desktop passes five minutes and the upstream default stays hourly.
 - `src/app/services.ts`: starts `snapFusionFocusCheck.ts`, which checks again
-  when the window regains focus (at most once a minute).
+  when the window regains focus (at most once a minute) using upstream’s
+  `checkInBackground` method.
 
 A published release therefore shows its **Update** button within minutes. If
 a merge conflicts, keep upstream's code and reapply the lines marked
