@@ -11,9 +11,18 @@ import { delivered } from "./relay-removal";
 import { sharedModel, sharedRoute } from "./synced-route";
 import type { Agent, RegisteredAgentType } from "./service";
 import type { SharedAgent } from "./shared-agents";
+import {
+  importedAttention,
+  type ImportedAttention,
+  type SnapshotAttention,
+} from "./snapshot-attention";
 
 /** A shared agent apart from who shared it. */
 export type SharedDefinition = Omit<SharedAgent, "id" | "owner">;
+/** A snapshot file's agent: what a share carries, and the attention only a
+ * file can. */
+export type SnapshotDefinition = SharedDefinition &
+  Readonly<{ attention?: ImportedAttention }>;
 
 export const MAX_JSON_BYTES = 5 * 1024 * 1024;
 export const MAX_PNG_BYTES = 10 * 1024 * 1024;
@@ -262,14 +271,19 @@ export function snapshotParts(definition: SharedDefinition) {
   };
 }
 
-/** A buzz-agent-snapshot v1 `.agent.json` without memory. */
-export function snapshotJson(definition: SharedDefinition): string {
+/** A buzz-agent-snapshot v1 `.agent.json` without memory, with `attention`
+ * when given. */
+export function snapshotJson(
+  definition: SharedDefinition,
+  attention?: SnapshotAttention,
+): string {
   return JSON.stringify(
     {
       format: "buzz-agent-snapshot",
       version: 1,
       ...snapshotParts(definition),
       memory: { level: "none", entries: [] },
+      ...(attention && { attention }),
     },
     null,
     2,
@@ -340,7 +354,7 @@ function pngManifest(bytes: Uint8Array): Uint8Array {
 /** Reads an `.agent.json` or `.agent.png` snapshot, refusing an oversized one
  * before reading it in. What a Buzz agent has no place for, such as memory or
  * an inline avatar, stays behind. */
-export async function readSnapshot(file: Blob): Promise<SharedDefinition> {
+export async function readSnapshot(file: Blob): Promise<SnapshotDefinition> {
   const head = new Uint8Array(await file.slice(0, PNG.length).arrayBuffer());
   const png = PNG.every((byte, i) => head[i] === byte);
   if (file.size > (png ? MAX_PNG_BYTES : MAX_JSON_BYTES))
@@ -359,7 +373,9 @@ export async function readSnapshot(file: Blob): Promise<SharedDefinition> {
         : "Unsupported snapshot format.",
     );
   if (snapshot.version !== 1) throw new Error("Unsupported snapshot version.");
-  return readParts(snapshot);
+  const shared = readParts(snapshot);
+  const attention = importedAttention(snapshot.attention);
+  return attention ? { ...shared, attention } : shared;
 }
 
 /** The inverse of `snapshotParts`, refusing what `checkText` refuses. */

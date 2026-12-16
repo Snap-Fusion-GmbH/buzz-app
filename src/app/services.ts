@@ -35,12 +35,15 @@ import {
   resolveCommunity,
 } from "../features/communities/destination";
 import { NotificationsService } from "../features/notifications/service";
+import { UnreadService } from "../features/relay/unread-service";
 import {
   bindMessageNotifications,
   notificationAuthorized,
 } from "../features/notifications/messages";
 import { AccountActionsService } from "../features/account-actions/service";
 import { ShortcutsService } from "../features/shortcuts/service";
+import { CommandsService } from "../features/commands/service";
+import { UiContextService } from "../features/commands/ui-context";
 import { DecisionsService } from "../features/decisions/service";
 import { SpeechService } from "../features/speech/service";
 import { AgentsService } from "../features/agents/service";
@@ -67,8 +70,13 @@ import {
   connectNativeTransport,
   verifyNativeStored,
 } from "../features/relay/native";
-import { checkUpdatesOnFocus } from "../features/updates/snapFusionFocusCheck";
+import {
+  checkUpdatesOnFocus,
+  SNAP_UPDATE_INTERVAL_MS,
+} from "../features/updates/snapFusionFocusCheck";
 import { createUpdates } from "../features/updates/updates";
+import { createInstallSchedule } from "../features/updates/schedule";
+import type { HuddleStatus } from "../features/huddle/service";
 import { PanelsService } from "../features/panels/service";
 import { BackdropsService } from "../features/backdrops/service";
 import { NoticesService } from "../features/notices/service";
@@ -89,7 +97,11 @@ import { nativeBuilderlab } from "../bundled/builderlab/session";
 import { builderlabPhone } from "../features/identity/builderlab-account";
 import { conversationFeatures } from "./conversation-features";
 import { PluginDevelopmentService } from "../features/plugin-development/service";
-import { createPluginManager } from "../plugins/manager";
+import { createPluginManager, pluginEnabled } from "../plugins/manager";
+import {
+  DRAFTS_AND_SENT,
+  hasUnsentDraft,
+} from "../features/messages/draft-places";
 import {
   createPluginInstallCore,
   createPluginInstallRequests,
@@ -101,8 +113,8 @@ import { createExternalApps } from "../features/agents/external-connection";
 export function createServices() {
   const appearance = createAppearance();
   const shortcutBindings = createShortcutBindings();
-  const updates = createUpdates();
-  checkUpdatesOnFocus(updates.backgroundCheck); // Snap Fusion
+  const updates = createUpdates(undefined, undefined, SNAP_UPDATE_INTERVAL_MS);
+  const stopFocusChecks = checkUpdatesOnFocus(updates.checkInBackground); // Snap Fusion
   const ctx = new Context();
   const externalApps = createExternalApps();
   ctx.provide("externalApps", externalApps);
@@ -124,6 +136,8 @@ export function createServices() {
   const navigation = navigationHost.navigation;
   const browser = new BrowserService(ctx);
   const shortcuts = new ShortcutsService(ctx, undefined, shortcutBindings);
+  const commands = new CommandsService(ctx);
+  const uiContext = new UiContextService(ctx);
   const decisions = new DecisionsService(ctx);
   const speech = new SpeechService(ctx);
   const pages = new PagesService(ctx);
@@ -148,6 +162,7 @@ export function createServices() {
   const settingsCards = new SettingsCardsService(ctx);
   const identityNames = new IdentityNamesService(ctx, localAgents.agents);
   const identity = nativeIdentityEnabled() ? createIdentity() : undefined;
+  const unread = new UnreadService(ctx);
   const communities = createCommunities(
     ctx,
     import.meta.env.VITE_BUZZ_LIVE === "1",
@@ -159,6 +174,7 @@ export function createServices() {
     localActivity.reader,
     identity ? verifyNativeStored : undefined,
     identity ? askAgain : undefined,
+    unread.quietAgents,
   );
   const seen = new SeenService(
     ctx,
@@ -213,6 +229,23 @@ export function createServices() {
     undefined,
     settings,
   );
+  // A scheduled install waits for agents' turns within its window, and skips
+  // the day rather than drop a call: the owner's Huddle, or a phone call whose
+  // agent voice runs here. Unsent drafts hold it the same way while Drafts &
+  // sent, which lists them after the restart, is off.
+  const installSchedule = createInstallSchedule(updates, {
+    agentsWorking: agents.isWorking,
+    draftsAtRisk: () =>
+      !pluginEnabled(plugins.snapshot().configuration, DRAFTS_AND_SENT) &&
+      hasUnsentDraft(relay.snapshot().session),
+    inCall: () =>
+      agents.inVoiceCall() ||
+      ["connecting", "connected"].includes(
+        (
+          ctx.reflect.get("huddleStatus") as HuddleStatus | undefined
+        )?.phase() ?? "idle",
+      ),
+  });
   ctx.effect(() =>
     plugins.protectRemoval({
       protects: (id) => agents.protectedBy(id),
@@ -481,6 +514,8 @@ export function createServices() {
     navigation,
     navigationHost,
     shortcuts,
+    commands,
+    uiContext,
     decisions,
     speech,
     agents,
@@ -511,9 +546,12 @@ export function createServices() {
     externalApps,
     appearance,
     updates,
+    installSchedule,
     dispose() {
       identity?.dispose();
       appearance.dispose();
+      installSchedule.dispose();
+      stopFocusChecks();
       updates.dispose();
       shortcutBindings.dispose();
       // Start root cancellation without waiting for plugin-owned cleanup. Cordis
